@@ -108,6 +108,9 @@ BFF не рассчитывает собственный диапазон. Store
 
 ## Order / checkout
 
+- Подтверждение требует phone и email. Телефон приводится к международной записи
+  без пробелов, скобок и дефисов и проверяется до RMQ; Order повторяет проверку.
+  В ответе phone nullable только для черновиков и прежних заказов без контакта.
 - `src/api/order_srv/v1` предоставляет `/v1/orders/drafts`, `/v1/orders/:uuid`,
   `/:uuid/confirm`, `/:uuid/pay`. Scope определяется SessionGuard и STOREFRONT_SHOP_UUID,
   owner/shop и деньги из HTTP input не передаются в Order.

@@ -51,6 +51,7 @@ describe('Customer checkout boundary', () => {
     snapshotVersion: 1,
     snapshot,
     email: null,
+    phone: null,
     paymentUuid: null,
     paymentProvider: null,
     paymentDueAt: null,
@@ -143,22 +144,29 @@ describe('Customer checkout boundary', () => {
       .send({ ...base, items: [item, item] })
       .expect(400);
     await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/confirm`))
-      .send({ commandId: randomUUID(), email: 'invalid' })
+      .send({ commandId: randomUUID(), email: 'invalid', phone: '+79991234567' })
       .expect(400);
+    for (const phone of [undefined, '', '12345', 'not a phone'])
+      await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/confirm`))
+        .send({ commandId: randomUUID(), email: 'buyer@example.org', phone })
+        .expect(400);
     expect(send).not.toHaveBeenCalled();
   });
 
   it('returns the personal capability only in confirmation, and passes command UUID unchanged', async () => {
     const commandId = randomUUID();
-    send.mockReturnValue(of({ order: { ...order, status: 'confirming', email: 'buyer@example.org' }, accessToken }));
+    send.mockReturnValue(
+      of({ order: { ...order, status: 'confirming', email: 'buyer@example.org', phone: '+79991234567' }, accessToken }),
+    );
     const result = await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/confirm`))
-      .send({ commandId, email: 'buyer@example.org' })
+      .send({ commandId, email: 'buyer@example.org', phone: '+7 (999) 123-45-67' })
       .expect(201);
     expect(result.body.accessToken).toBe(accessToken);
+    expect(result.body.order.phone).toBe('+79991234567');
     expect(result.body.order.snapshot.ownerUuid).toBeUndefined();
     expect(send).toHaveBeenCalledWith(
       { cmd: 'order.confirm' },
-      { ownerUuid, shopUuid, orderUuid, commandId, email: 'buyer@example.org' },
+      { ownerUuid, shopUuid, orderUuid, commandId, email: 'buyer@example.org', phone: '+79991234567' },
     );
   });
 

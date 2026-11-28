@@ -5,6 +5,7 @@ import {
   IsDefined,
   IsEmail,
   IsIn,
+  IsPhoneNumber,
   IsString,
   IsUUID,
   Matches,
@@ -36,6 +37,10 @@ export class OrderEntity {
   @ValidateIf((_object, value) => value !== null)
   @IsEmail()
   email: string | null;
+  @Expose()
+  @ValidateIf((_object, value) => value !== null)
+  @IsPhoneNumber()
+  phone: string | null;
   @Expose()
   @ValidateIf((_object, value) => value !== null)
   @IsUUID()
