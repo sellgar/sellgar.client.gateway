@@ -153,6 +153,18 @@ describe('Customer checkout boundary', () => {
     expect(result.headers['cache-control']).toBe('no-store');
   });
 
+  it('never returns contacts from owner order read or payment responses', async () => {
+    send.mockReturnValue(of({ ...order, phone: '+79991234567', email: 'private@example.org' }));
+    const read = await auth(request(app.getHttpServer()).get(`/v1/orders/${orderUuid}`)).expect(200);
+    const pay = await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/pay`))
+      .send({ commandId: randomUUID() })
+      .expect(201);
+    for (const response of [read, pay]) {
+      expect(response.body).not.toHaveProperty('phone');
+      expect(response.body).not.toHaveProperty('email');
+    }
+  });
+
   it('rejects empty/duplicate selections and malformed email before Order', async () => {
     const base = { commandId: randomUUID(), cartUuid };
     await auth(request(app.getHttpServer()).post('/v1/orders/drafts'))
@@ -181,7 +193,8 @@ describe('Customer checkout boundary', () => {
       .send({ commandId, email: 'buyer@example.org', phone: '+7 (999) 123-45-67' })
       .expect(201);
     expect(result.body.accessToken).toBe(accessToken);
-    expect(result.body.order.phone).toBe('+79991234567');
+    expect(result.body.order).not.toHaveProperty('phone');
+    expect(result.body.order).not.toHaveProperty('email');
     expect(result.body.order.snapshot.ownerUuid).toBeUndefined();
     expect(send).toHaveBeenCalledWith(
       { cmd: 'order.confirm' },
@@ -190,11 +203,14 @@ describe('Customer checkout boundary', () => {
   });
 
   it('opens a personal link without a session, but rejects a capability for a different order or shop', async () => {
+    send.mockReturnValue(of({ ...order, phone: '+79991234567', email: 'private@example.org' }));
     const response = await request(app.getHttpServer())
       .post('/v1/order-links/resolve')
       .send({ orderUuid, accessToken })
       .expect(201);
     expect(response.body.snapshot.ownerUuid).toBeUndefined();
+    expect(response.body).not.toHaveProperty('phone');
+    expect(response.body).not.toHaveProperty('email');
     expect(identity).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith({ cmd: 'order.getByAccessToken' }, { accessToken });
     await request(app.getHttpServer())
@@ -210,12 +226,19 @@ describe('Customer checkout boundary', () => {
   it('authorizes linked payment from the verified snapshot, never from request owner identifiers', async () => {
     const commandId = randomUUID();
     send.mockImplementation(({ cmd }) =>
-      of(cmd === 'order.getByAccessToken' ? order : { ...order, status: 'processing' }),
+      of({
+        ...order,
+        status: cmd === 'order.getByAccessToken' ? 'ready' : 'processing',
+        phone: '+79991234567',
+        email: 'private@example.org',
+      }),
     );
-    await request(app.getHttpServer())
+    const response = await request(app.getHttpServer())
       .post('/v1/order-links/pay')
       .send({ orderUuid, accessToken, commandId, ownerUuid: randomUUID() })
       .expect(201);
+    expect(response.body).not.toHaveProperty('phone');
+    expect(response.body).not.toHaveProperty('email');
     expect(send).toHaveBeenLastCalledWith({ cmd: 'order.pay' }, { commandId, orderUuid, ownerUuid, shopUuid });
   });
 

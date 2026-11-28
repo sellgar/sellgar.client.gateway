@@ -3,9 +3,7 @@ import {
   Equals,
   IsDateString,
   IsDefined,
-  IsEmail,
   IsIn,
-  IsPhoneNumber,
   IsString,
   IsUUID,
   Matches,
@@ -51,14 +49,6 @@ export class OrderEntity {
   @ValidateNested()
   @Type(() => OrderManagementEntity)
   management: OrderManagementEntity;
-  @Expose()
-  @ValidateIf((_object, value) => value !== null)
-  @IsEmail()
-  email: string | null;
-  @Expose()
-  @ValidateIf((_object, value) => value !== null)
-  @IsPhoneNumber()
-  phone: string | null;
   @Expose()
   @ValidateIf((_object, value) => value !== null)
   @IsUUID()
