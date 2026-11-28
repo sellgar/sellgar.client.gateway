@@ -13,6 +13,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OrderSnapshotEntity } from './order-snapshot.entity';
+import { OrderManagementEntity } from './order-management.entity';
 
 export class OrderEntity {
   @Expose()
@@ -23,7 +24,19 @@ export class OrderEntity {
   @Matches(/^[1-9]\d*$/)
   version: string;
   @Expose()
-  @IsIn(['draft', 'confirming', 'rejecting', 'rejected', 'ready', 'processing', 'paid', 'expiring', 'expired'])
+  @IsIn([
+    'draft',
+    'confirming',
+    'rejecting',
+    'rejected',
+    'ready',
+    'processing',
+    'paid',
+    'expiring',
+    'expired',
+    'cancelled',
+    'completed',
+  ])
   status: string;
   @Expose()
   @Equals(1)
@@ -33,6 +46,11 @@ export class OrderEntity {
   @ValidateNested()
   @Type(() => OrderSnapshotEntity)
   snapshot: OrderSnapshotEntity;
+  @Expose()
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => OrderManagementEntity)
+  management: OrderManagementEntity;
   @Expose()
   @ValidateIf((_object, value) => value !== null)
   @IsEmail()

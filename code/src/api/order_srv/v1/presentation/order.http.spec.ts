@@ -52,6 +52,25 @@ describe('Customer checkout boundary', () => {
     snapshot,
     email: null,
     phone: null,
+    management: {
+      items: [
+        {
+          recordUuid,
+          quantity: 1,
+          subtotal: '199.00',
+          cancelledQuantity: 0,
+          fulfilledQuantity: 0,
+          returnedQuantity: 0,
+          restockedQuantity: 0,
+        },
+      ],
+      currentTotal: '199.00',
+      paidAmount: '0.00',
+      refundedAmount: '0.00',
+      refundPendingAmount: '0.00',
+      refundDueAmount: '0.00',
+      inProcess: false,
+    },
     paymentUuid: null,
     paymentProvider: null,
     paymentDueAt: null,
@@ -208,5 +227,36 @@ describe('Customer checkout boundary', () => {
     send.mockReturnValue(of({ ...order, snapshot: { ...snapshot, itemsTotal: 199 } }));
     await auth(request(app.getHttpServer()).get(`/v1/orders/${orderUuid}`)).expect(502);
     await request(app.getHttpServer()).post('/v1/payment/test/result').send({ outcome: 'succeeded' }).expect(404);
+  });
+
+  it('exposes current quantities and refund totals without administrative history', async () => {
+    const management = {
+      ...order.management,
+      currentTotal: '0.00',
+      paidAmount: '199.00',
+      refundPendingAmount: '199.00',
+    };
+    send.mockReturnValue(
+      of({
+        ...order,
+        status: 'cancelled',
+        management,
+        operations: [{ actorUuid: randomUUID(), reason: 'Private staff note' }],
+      }),
+    );
+    const response = await auth(request(app.getHttpServer()).get(`/v1/orders/${orderUuid}`)).expect(200);
+    expect(response.body.management).toEqual(management);
+    expect(response.body.operations).toBeUndefined();
+    expect(response.body.snapshot.ownerUuid).toBeUndefined();
+
+    send.mockReturnValue(of({ ...order, management: { ...management, currentTotal: 0 } }));
+    await auth(request(app.getHttpServer()).get(`/v1/orders/${orderUuid}`)).expect(502);
+    send.mockReturnValue(
+      of({ ...order, management: { ...management, items: [{ ...management.items[0], quantity: -1 }] } }),
+    );
+    await auth(request(app.getHttpServer()).get(`/v1/orders/${orderUuid}`)).expect(502);
+    await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/cancel`))
+      .send({ commandId: randomUUID() })
+      .expect(404);
   });
 });
