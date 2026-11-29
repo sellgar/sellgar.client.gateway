@@ -187,7 +187,16 @@ describe('Customer checkout boundary', () => {
   it('returns the personal capability only in confirmation, and passes command UUID unchanged', async () => {
     const commandId = randomUUID();
     send.mockReturnValue(
-      of({ order: { ...order, status: 'confirming', email: 'buyer@example.org', phone: '+79991234567' }, accessToken }),
+      of({
+        order: {
+          ...order,
+          status: 'ready',
+          paymentDueAt: '2026-12-01T12:00:00.000Z',
+          email: 'buyer@example.org',
+          phone: '+79991234567',
+        },
+        accessToken,
+      }),
     );
     const result = await auth(request(app.getHttpServer()).post(`/v1/orders/${orderUuid}/confirm`))
       .send({ commandId, email: 'buyer@example.org', phone: '+7 (999) 123-45-67' })

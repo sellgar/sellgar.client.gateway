@@ -10,10 +10,15 @@ import { ORDER_COMMAND_SERVICE } from './order-service.constants';
 export class OrderServiceClient {
   constructor(@Inject(ORDER_COMMAND_SERVICE) private readonly client: ClientProxy) {}
 
-  async request<T extends object>(command: string, payload: object, ResultType: ClassConstructor<T>): Promise<T> {
+  async request<T extends object>(
+    command: string,
+    payload: object,
+    ResultType: ClassConstructor<T>,
+    timeoutMs = 5000,
+  ): Promise<T> {
     let result: unknown;
     try {
-      result = await firstValueFrom(this.client.send({ cmd: command }, payload).pipe(timeout(5000)));
+      result = await firstValueFrom(this.client.send({ cmd: command }, payload).pipe(timeout(timeoutMs)));
     } catch (error) {
       if (error instanceof TimeoutError) throw new GatewayTimeoutException('Order service did not respond');
       throw error;

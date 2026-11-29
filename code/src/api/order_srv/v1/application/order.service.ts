@@ -33,6 +33,7 @@ export class OrderService {
       'order.confirm',
       { ...input, orderUuid, ...this.scope(principal) },
       OrderConfirmationEntity,
+      30000,
     );
   }
 
