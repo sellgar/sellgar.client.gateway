@@ -15,8 +15,9 @@ import { OrderManagementEntity } from './order-management.entity';
 
 export class OrderEntity {
   @Expose()
-  @IsUUID()
-  uuid: string;
+  @IsString()
+  @Matches(/^[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}-[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{4}$/)
+  externalUuid: string;
   @Expose()
   @IsString()
   @Matches(/^[1-9]\d*$/)

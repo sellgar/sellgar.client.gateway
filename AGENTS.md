@@ -114,13 +114,13 @@ BFF не рассчитывает собственный диапазон. Store
 - Ответ `order.confirm` со ссылкой означает завершённое оформление с полным
   резервом Store. Для этой команды BFF ждёт до 30 секунд вместо обычных 5;
   timeout не означает отмену заказа. Клиент сохраняет commandId для повтора.
-- `src/api/order_srv/v1` предоставляет `/v1/orders/drafts`, `/v1/orders/:uuid`,
-  `/:uuid/confirm`, `/:uuid/pay`. Scope определяется SessionGuard и STOREFRONT_SHOP_UUID,
+- `src/api/order_srv/v1` предоставляет `/v1/orders/drafts`, `/v1/orders/:externalUuid`,
+  `/:externalUuid/confirm`, `/:externalUuid/pay`. Scope определяется SessionGuard и STOREFRONT_SHOP_UUID,
   owner/shop и деньги из HTTP input не передаются в Order.
 - `commandId` приходит от клиента и сохраняется при повторе одной операции. Это ключ
   идемпотентности, а не источник полномочий. Cart продолжает использовать свой контракт.
-- Персональная ссылка всех покупателей содержит capability в URL fragment. Gateway получает
-  её только в POST body `/v1/order-links/resolve` или `/v1/order-links/pay`. Проверяет UUID
+- Персональная ссылка всех покупателей содержит capability в query `access`. Gateway получает
+  её только в POST body `/v1/order-links/resolve` или `/v1/order-links/pay`. Проверяет внешний код
   заказа и магазин; владелец для linked pay берётся только из проверенного ответа Order.
 - Публичный снимок исключает ownerUuid, cartUuid и expectedItemVersion. Ответы Order
   проверяются и получают Cache-Control: no-store. Capability не выводить в логи.
@@ -140,3 +140,11 @@ BFF не рассчитывает собственный диапазон. Store
 - Публичный `OrderEntity` исключает phone/email во всех ответах (`get`, draft,
   confirm, pay, link resolve/pay), включая вложенный результат подтверждения.
   Это серверная allowlist, а не скрытие полей в UI. Admin-контракт не меняется.
+
+- Публичный OrderEntity содержит `externalUuid` вида `7K3M-9R2D`, внутренний
+  `uuid` исключён во всех ответах. Публичные URL и body `order-links` используют
+  `externalUuid`; принимаются нижний регистр и код без дефиса. Старые UUID-адреса
+  тестового контура не поддерживаются. Код не заменяет session/capability-проверку.
+- Для own confirm/pay gateway получает scoped Order по внешнему коду и передаёт
+  внутренний UUID в существующую команду сервиса. Это один HTTP-запрос клиента;
+  подготовка и резерв остаются внутри подтверждения, повторной проверки остатков при pay нет.

@@ -1,10 +1,11 @@
-import { Body, Controller, Header, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Header, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { SessionGuard } from '../../../identity_srv/v1/session.guard';
 import { SessionRequest } from '../../../identity_srv/v1/session.types';
 import { OrderService } from '../application/order.service';
 import { CreateDraftDto } from './dto/create-draft.dto';
 import { ConfirmOrderDto } from './dto/confirm-order.dto';
 import { OrderCommandDto } from './dto/order-command.dto';
+import { OrderReferenceDto } from './dto/order-reference.dto';
 
 @Controller('v1/orders')
 @UseGuards(SessionGuard)
@@ -23,39 +24,39 @@ export class OrderController {
   }
 
   @Header('Cache-Control', 'no-store')
-  @Get(':uuid')
+  @Get(':externalUuid')
   get(
     @Req()
     req: SessionRequest,
-    @Param('uuid', ParseUUIDPipe)
-    uuid: string,
+    @Param()
+    params: OrderReferenceDto,
   ) {
-    return this.orders.get(req.principal!, uuid);
+    return this.orders.get(req.principal!, params.externalUuid);
   }
 
   @Header('Cache-Control', 'no-store')
-  @Post(':uuid/confirm')
+  @Post(':externalUuid/confirm')
   confirm(
     @Req()
     req: SessionRequest,
-    @Param('uuid', ParseUUIDPipe)
-    uuid: string,
+    @Param()
+    params: OrderReferenceDto,
     @Body()
     input: ConfirmOrderDto,
   ) {
-    return this.orders.confirm(req.principal!, uuid, input);
+    return this.orders.confirm(req.principal!, params.externalUuid, input);
   }
 
   @Header('Cache-Control', 'no-store')
-  @Post(':uuid/pay')
+  @Post(':externalUuid/pay')
   pay(
     @Req()
     req: SessionRequest,
-    @Param('uuid', ParseUUIDPipe)
-    uuid: string,
+    @Param()
+    params: OrderReferenceDto,
     @Body()
     input: OrderCommandDto,
   ) {
-    return this.orders.pay(req.principal!, uuid, input);
+    return this.orders.pay(req.principal!, params.externalUuid, input);
   }
 }

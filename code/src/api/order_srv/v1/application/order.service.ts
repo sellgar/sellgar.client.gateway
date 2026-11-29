@@ -24,21 +24,23 @@ export class OrderService {
     return this.client.request('order.draft.create', { ...input, ...this.scope(principal) }, OrderEntity);
   }
 
-  get(principal: ClientPrincipal, orderUuid: string) {
-    return this.client.request('order.get', { orderUuid, ...this.scope(principal) }, OrderEntity);
+  get(principal: ClientPrincipal, externalUuid: string) {
+    return this.client.request('order.getByExternalUuid', { externalUuid, ...this.scope(principal) }, OrderEntity);
   }
 
-  confirm(principal: ClientPrincipal, orderUuid: string, input: ConfirmOrderDto) {
+  async confirm(principal: ClientPrincipal, externalUuid: string, input: ConfirmOrderDto) {
+    const order = await this.own(principal, externalUuid);
     return this.client.request(
       'order.confirm',
-      { ...input, orderUuid, ...this.scope(principal) },
+      { ...input, orderUuid: order.uuid, ...this.scope(principal) },
       OrderConfirmationEntity,
       30000,
     );
   }
 
-  pay(principal: ClientPrincipal, orderUuid: string, input: OrderCommandDto) {
-    return this.client.request('order.pay', { ...input, orderUuid, ...this.scope(principal) }, OrderEntity);
+  async pay(principal: ClientPrincipal, externalUuid: string, input: OrderCommandDto) {
+    const order = await this.own(principal, externalUuid);
+    return this.client.request('order.pay', { ...input, orderUuid: order.uuid, ...this.scope(principal) }, OrderEntity);
   }
 
   async linked(input: OrderLinkDto) {
@@ -61,6 +63,14 @@ export class OrderService {
     );
   }
 
+  private own(principal: ClientPrincipal, externalUuid: string) {
+    return this.client.request(
+      'order.getByExternalUuid',
+      { externalUuid, ...this.scope(principal) },
+      ScopedOrderEntity,
+    );
+  }
+
   private async resolve(input: OrderLinkDto) {
     const order = await this.client.request(
       'order.getByAccessToken',
@@ -68,7 +78,7 @@ export class OrderService {
       ScopedOrderEntity,
     );
     if (
-      order.uuid !== input.orderUuid ||
+      order.externalUuid !== input.externalUuid ||
       order.snapshot.shop.uuid !== this.config.getOrThrow<string>('STOREFRONT_SHOP_UUID')
     )
       throw new NotFoundException('Order not found');
