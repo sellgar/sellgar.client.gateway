@@ -163,7 +163,7 @@ describe('Customer checkout boundary', () => {
     send.mockReturnValue(of({ ...order, phone: '+79991234567', email: 'private@example.org' }));
     const read = await auth(request(app.getHttpServer()).get(`/v1/orders/${externalUuid}`)).expect(200);
     const pay = await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
-      .send({ commandId: randomUUID() })
+      .send({ commandId: randomUUID(), expectedVersion: '1' })
       .expect(201);
     for (const response of [read, pay]) {
       expect(response.body).not.toHaveProperty('phone');
@@ -270,13 +270,37 @@ describe('Customer checkout boundary', () => {
     );
     const response = await request(app.getHttpServer())
       .post('/v1/order-links/pay')
-      .send({ externalUuid, accessToken, commandId, ownerUuid: randomUUID() })
+      .send({ externalUuid, accessToken, commandId, expectedVersion: '1', ownerUuid: randomUUID() })
       .expect(201);
     expect(response.body).not.toHaveProperty('phone');
     expect(response.body).not.toHaveProperty('email');
     expect(response.body).not.toHaveProperty('uuid');
     expect(response.body.externalUuid).toBe(externalUuid);
-    expect(send).toHaveBeenLastCalledWith({ cmd: 'order.pay' }, { commandId, orderUuid, ownerUuid, shopUuid });
+    expect(send).toHaveBeenLastCalledWith(
+      { cmd: 'order.pay' },
+      { commandId, expectedVersion: '1', orderUuid, ownerUuid, shopUuid },
+    );
+  });
+
+  it('requires the displayed invoice version for owner and linked payment', async () => {
+    for (const expectedVersion of [undefined, '0', '-1', 2, 'bad']) {
+      await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
+        .send({ commandId: randomUUID(), expectedVersion })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/v1/order-links/pay')
+        .send({ externalUuid, accessToken, commandId: randomUUID(), expectedVersion })
+        .expect(400);
+    }
+    expect(send).not.toHaveBeenCalled();
+    const commandId = randomUUID();
+    await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
+      .send({ commandId, expectedVersion: '7', amount: '0.01' })
+      .expect(201);
+    expect(send).toHaveBeenLastCalledWith(
+      { cmd: 'order.pay' },
+      { commandId, expectedVersion: '7', orderUuid, ownerUuid, shopUuid },
+    );
   });
 
   it('cancels through the owner scope and never accepts a caller-selected actor', async () => {
@@ -330,7 +354,7 @@ describe('Customer checkout boundary', () => {
   it('preserves upstream failures and refuses malformed snapshots; no public test-result command', async () => {
     send.mockReturnValue(throwError(() => ({ statusCode: 409, message: 'Order not ready' })));
     await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
-      .send({ commandId: randomUUID() })
+      .send({ commandId: randomUUID(), expectedVersion: '1' })
       .expect(409);
     send.mockReturnValue(of({ ...order, snapshot: { ...snapshot, itemsTotal: 199 } }));
     await auth(request(app.getHttpServer()).get(`/v1/orders/${externalUuid}`)).expect(502);

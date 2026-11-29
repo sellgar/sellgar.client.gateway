@@ -6,7 +6,7 @@ import { OrderService } from '../application/order.service';
 import { CancelOrderDto } from './dto/cancel-order.dto';
 import { ConfirmOrderDto } from './dto/confirm-order.dto';
 import { CreateDraftDto } from './dto/create-draft.dto';
-import { OrderCommandDto } from './dto/order-command.dto';
+import { PayOrderDto } from './dto/pay-order.dto';
 import { OrderReferenceDto } from './dto/order-reference.dto';
 
 @Controller('v1/orders')
@@ -63,7 +63,7 @@ export class OrderController {
     @Param()
     params: OrderReferenceDto,
     @Body()
-    input: OrderCommandDto,
+    input: PayOrderDto,
   ) {
     return this.orders.pay(req.principal!, params.externalUuid, input);
   }

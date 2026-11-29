@@ -12,7 +12,7 @@ import { CancelLinkedOrderDto } from '../presentation/dto/cancel-linked-order.dt
 import { CancelOrderDto } from '../presentation/dto/cancel-order.dto';
 import { ConfirmOrderDto } from '../presentation/dto/confirm-order.dto';
 import { CreateDraftDto } from '../presentation/dto/create-draft.dto';
-import { OrderCommandDto } from '../presentation/dto/order-command.dto';
+import { PayOrderDto } from '../presentation/dto/pay-order.dto';
 import { OrderLinkDto } from '../presentation/dto/order-link.dto';
 import { PayLinkedOrderDto } from '../presentation/dto/pay-linked-order.dto';
 
@@ -41,7 +41,7 @@ export class OrderService {
     );
   }
 
-  async pay(principal: ClientPrincipal, externalUuid: string, input: OrderCommandDto) {
+  async pay(principal: ClientPrincipal, externalUuid: string, input: PayOrderDto) {
     const order = await this.own(principal, externalUuid);
     return this.client.request('order.pay', { ...input, orderUuid: order.uuid, ...this.scope(principal) }, OrderEntity);
   }
@@ -82,6 +82,7 @@ export class OrderService {
       'order.pay',
       {
         commandId: input.commandId,
+        expectedVersion: input.expectedVersion,
         orderUuid: order.uuid,
         ownerUuid: order.snapshot.ownerUuid,
         shopUuid: order.snapshot.shop.uuid,
