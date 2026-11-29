@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+
+import { AllExceptionsFilter } from '@/common/exceptions/all-exception.filter';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { of, throwError } from 'rxjs';
 import request from 'supertest';
-import { AllExceptionsFilter } from '@/common/exceptions/all-exception.filter';
+
 import { IDENTITY_COMMAND_SERVICE } from '../../../identity_srv/v1/identity.gateway';
 import { ApiOrderV1Module } from '../api.module';
 import { ORDER_COMMAND_SERVICE } from '../data/order-service.constants';
@@ -277,6 +279,54 @@ describe('Customer checkout boundary', () => {
     expect(send).toHaveBeenLastCalledWith({ cmd: 'order.pay' }, { commandId, orderUuid, ownerUuid, shopUuid });
   });
 
+  it('cancels through the owner scope and never accepts a caller-selected actor', async () => {
+    await request(app.getHttpServer())
+      .post(`/v1/orders/${externalUuid}/cancel`)
+      .send({ commandId: randomUUID(), expectedVersion: '1' })
+      .expect(401);
+    expect(send).not.toHaveBeenCalled();
+    const commandId = randomUUID();
+    const response = await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/cancel`))
+      .send({ commandId, expectedVersion: '1', ownerUuid: randomUUID(), actorUuid: randomUUID(), reason: 'forged' })
+      .expect(201);
+    expect(send).toHaveBeenLastCalledWith(
+      { cmd: 'order.cancel' },
+      { commandId, expectedVersion: '1', orderUuid, ownerUuid, shopUuid },
+    );
+    expect(response.body).not.toHaveProperty('uuid');
+    expect(response.body).not.toHaveProperty('phone');
+    send.mockClear();
+    await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/cancel`))
+      .send({ commandId, expectedVersion: '-1' })
+      .expect(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('allows personal-link cancellation only after verifying the link order and shop', async () => {
+    const commandId = randomUUID();
+    const input = { externalUuid, accessToken, commandId, expectedVersion: '1' };
+    const response = await request(app.getHttpServer()).post('/v1/order-links/cancel').send(input).expect(201);
+    expect(identity).not.toHaveBeenCalled();
+    expect(send).toHaveBeenLastCalledWith(
+      { cmd: 'order.cancel' },
+      { commandId, expectedVersion: '1', orderUuid, ownerUuid, shopUuid },
+    );
+    expect(response.body).not.toHaveProperty('email');
+    expect(response.body).not.toHaveProperty('uuid');
+    send.mockClear();
+    await request(app.getHttpServer())
+      .post('/v1/order-links/cancel')
+      .send({ ...input, externalUuid: '0000-0000' })
+      .expect(404);
+    expect(send.mock.calls.every(([pattern]) => pattern.cmd !== 'order.cancel')).toBe(true);
+    send.mockClear();
+    await request(app.getHttpServer())
+      .post('/v1/order-links/cancel')
+      .send({ ...input, accessToken: 'invalid' })
+      .expect(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('preserves upstream failures and refuses malformed snapshots; no public test-result command', async () => {
     send.mockReturnValue(throwError(() => ({ statusCode: 409, message: 'Order not ready' })));
     await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
@@ -313,7 +363,7 @@ describe('Customer checkout boundary', () => {
       of({ ...order, management: { ...management, items: [{ ...management.items[0], quantity: -1 }] } }),
     );
     await auth(request(app.getHttpServer()).get(`/v1/orders/${externalUuid}`)).expect(502);
-    await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/cancel`))
+    await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/reduce`))
       .send({ commandId: randomUUID() })
       .expect(404);
   });

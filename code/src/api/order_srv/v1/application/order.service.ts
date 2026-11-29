@@ -1,14 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { validateOrReject } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
+import { validateOrReject } from 'class-validator';
+
 import { ClientPrincipal } from '../../../identity_srv/v1/session.types';
 import { OrderServiceClient } from '../data/order-service.client';
 import { ScopedOrderEntity } from '../data/scoped-order.entity';
-import { OrderEntity } from '../domain/order.entity';
 import { OrderConfirmationEntity } from '../domain/order-confirmation.entity';
-import { CreateDraftDto } from '../presentation/dto/create-draft.dto';
+import { OrderEntity } from '../domain/order.entity';
+import { CancelLinkedOrderDto } from '../presentation/dto/cancel-linked-order.dto';
+import { CancelOrderDto } from '../presentation/dto/cancel-order.dto';
 import { ConfirmOrderDto } from '../presentation/dto/confirm-order.dto';
+import { CreateDraftDto } from '../presentation/dto/create-draft.dto';
 import { OrderCommandDto } from '../presentation/dto/order-command.dto';
 import { OrderLinkDto } from '../presentation/dto/order-link.dto';
 import { PayLinkedOrderDto } from '../presentation/dto/pay-linked-order.dto';
@@ -41,6 +44,30 @@ export class OrderService {
   async pay(principal: ClientPrincipal, externalUuid: string, input: OrderCommandDto) {
     const order = await this.own(principal, externalUuid);
     return this.client.request('order.pay', { ...input, orderUuid: order.uuid, ...this.scope(principal) }, OrderEntity);
+  }
+
+  async cancel(principal: ClientPrincipal, externalUuid: string, input: CancelOrderDto) {
+    const order = await this.own(principal, externalUuid);
+    return this.client.request(
+      'order.cancel',
+      { ...input, orderUuid: order.uuid, ...this.scope(principal) },
+      OrderEntity,
+    );
+  }
+
+  async cancelLinked(input: CancelLinkedOrderDto) {
+    const order = await this.resolve(input);
+    return this.client.request(
+      'order.cancel',
+      {
+        commandId: input.commandId,
+        expectedVersion: input.expectedVersion,
+        orderUuid: order.uuid,
+        ownerUuid: order.snapshot.ownerUuid,
+        shopUuid: order.snapshot.shop.uuid,
+      },
+      OrderEntity,
+    );
   }
 
   async linked(input: OrderLinkDto) {
