@@ -361,6 +361,20 @@ describe('Customer checkout boundary', () => {
     await request(app.getHttpServer()).post('/v1/payment/test/result').send({ outcome: 'succeeded' }).expect(404);
   });
 
+  it.each(['partially_returned', 'returned'])(
+    'exposes %s to the customer without waiting for refund',
+    async (status) => {
+      send.mockReturnValue(
+        of({ ...order, status, management: { ...order.management, refundPendingAmount: '199.00' } }),
+      );
+      const response = await auth(request(app.getHttpServer()).get(`/v1/orders/${externalUuid}`)).expect(200);
+      expect(response.body.status).toBe(status);
+      expect(response.body.management.refundPendingAmount).toBe('199.00');
+      expect(response.body.email).toBeUndefined();
+      expect(response.body.phone).toBeUndefined();
+    },
+  );
+
   it('exposes current quantities and refund totals without administrative history', async () => {
     const management = {
       ...order.management,
