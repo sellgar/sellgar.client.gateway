@@ -16,7 +16,7 @@ export class SessionService {
   ) {}
 
   async login(req: Request, res: Response, input: { login: string; password: string }): Promise<ClientPrincipal> {
-    const result = await this.identity.request('identity.auth.signIn', {
+    const result = await this.identity.request('identity.customer.auth.signIn', {
       ...input,
       ...this.context.build(req),
       sessionSecret: this.cookies.read(req) ?? undefined,
@@ -27,23 +27,7 @@ export class SessionService {
   }
 
   async initialize(req: Request, res: Response): Promise<ClientPrincipal> {
-    if (this.cookies.read(req)) {
-      try {
-        const principal = await this.resolve(req, res, { renew: false });
-        if (principal.userUuid !== null) return await this.resolve(req, res);
-        const input = { sessionSecret: this.cookies.read(req), ...this.context.build(req) };
-        const renewed = await this.identity.request('identity.session.renew', input);
-        if (renewed !== null) {
-          const issued = this.issued(renewed);
-          this.cookies.set(res, issued.secret, issued.principal.expiresAt);
-          return issued.principal;
-        }
-        return await this.resolve(req, res, { renew: false });
-      } catch (error) {
-        if (!(error instanceof UnauthorizedException)) throw error;
-      }
-    }
-    return this.issueGuest(req, res);
+    return this.resolve(req, res);
   }
 
   async resolve(req: Request, res: Response, options: { renew?: boolean } = {}): Promise<ClientPrincipal> {
@@ -52,8 +36,9 @@ export class SessionService {
     if (!secret) throw new UnauthorizedException();
     const input = { sessionSecret: secret, ...this.context.build(req) };
     let data = this.verification(await this.identity.request('identity.session.verify', input));
-    if (data.status === 'renew_required' && data.userId === null) {
-      return this.principal(data.sessionId, data.userId, data.ownerUuid, data.expiresAt);
+    if (data.userId === null) {
+      this.cookies.clear(res);
+      throw new UnauthorizedException('Customer authentication is required');
     }
     if (data.status === 'renew_required' && renew) {
       const renewed = await this.identity.request('identity.session.renew', input);
@@ -82,15 +67,9 @@ export class SessionService {
     this.cookies.clear(res);
   }
 
-  private async issueGuest(req: Request, res: Response): Promise<ClientPrincipal> {
-    const result = this.issued(await this.identity.request('identity.session.issueGuest', this.context.build(req)));
-    if (result.principal.userUuid !== null) throw new BadGatewayException('Identity did not issue a guest session');
-    this.cookies.set(res, result.secret, result.principal.expiresAt);
-    return result.principal;
-  }
-
   private issued(input: unknown): { principal: ClientPrincipal; secret: string } {
     const result = this.object(input);
+    if (result.userId === null) throw new UnauthorizedException('Customer authentication is required');
     if (typeof result.sessionSecret !== 'string' || !result.sessionSecret)
       throw new BadGatewayException('Invalid Identity session response');
     return {
@@ -118,7 +97,7 @@ export class SessionService {
   private principal(sessionUuid: unknown, userUuid: unknown, ownerUuid: unknown, expiresAt: unknown): ClientPrincipal {
     if (
       !isUUID(sessionUuid) ||
-      (userUuid !== null && !isUUID(userUuid)) ||
+      !isUUID(userUuid) ||
       !isUUID(ownerUuid) ||
       typeof expiresAt !== 'string' ||
       !isISO8601(expiresAt) ||
@@ -128,7 +107,7 @@ export class SessionService {
     }
     return {
       sessionUuid: sessionUuid as string,
-      userUuid: userUuid as string | null,
+      userUuid: userUuid as string,
       ownerUuid: ownerUuid as string,
       expiresAt,
     };

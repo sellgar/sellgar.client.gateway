@@ -76,7 +76,7 @@ describe('Customer Cart and session HTTP', () => {
       .mockReset()
       .mockImplementation(({ cmd }) =>
         of(
-          cmd === 'identity.auth.signIn'
+          cmd === 'identity.customer.auth.signIn'
             ? { uuid: sessionUuid, userId: userUuid, ownerUuid, expiresAt: expiresAt(), sessionSecret: secret }
             : active(),
         ),
@@ -103,7 +103,7 @@ describe('Customer Cart and session HTTP', () => {
       .send({ login: 'test', password: 'password', ownerUuid: randomUUID() })
       .expect(201);
     expect(identity).toHaveBeenCalledWith(
-      { cmd: 'identity.auth.signIn' },
+      { cmd: 'identity.customer.auth.signIn' },
       expect.objectContaining({
         login: 'test',
         gateway: 'client_gw',
@@ -117,66 +117,33 @@ describe('Customer Cart and session HTTP', () => {
     expect(result.headers['set-cookie'][0]).toMatch(/HttpOnly/);
     expect(result.headers['set-cookie'][0]).toMatch(/SameSite=Lax/);
   });
-  it('initializes a guest only through the session endpoint, without creating a cart or exposing owner', async () => {
-    identity.mockReturnValue(
-      of({ uuid: sessionUuid, userId: null, ownerUuid, expiresAt: expiresAt(), sessionSecret: secret }),
-    );
+  it('requires authentication on session initialization without creating a guest or cart', async () => {
     const result = await request(app.getHttpServer())
       .post('/v1/auth/session')
       .set('x-device-id', 'browser-1')
-      .set('User-Agent', 'Cart test browser')
-      .send({ ownerUuid: randomUUID(), userUuid: randomUUID() })
-      .expect(201);
-    expect(result.body).toEqual({ userUuid: null, sessionUuid, expiresAt: expect.any(String) });
-    expect(result.headers['set-cookie'][0]).toContain('HttpOnly');
-    expect(identity).toHaveBeenCalledWith(
-      { cmd: 'identity.session.issueGuest' },
-      expect.objectContaining({ gateway: 'client_gw' }),
-    );
-    expect(identity.mock.calls[0][1]).not.toHaveProperty('ownerUuid');
+      .expect(401);
+    expect(result.headers['set-cookie']).toBeUndefined();
+    expect(identity).not.toHaveBeenCalled();
     expect(cartSend).not.toHaveBeenCalled();
   });
 
-  it('allows a verified guest to use Cart without manufacturing a user or renewing from background reads', async () => {
+  it('rejects historical guest sessions for Cart, tickets and initialization without renewal', async () => {
     identity.mockReturnValue(of({ data: { ...active().data, status: 'renew_required', userId: null } }));
-    await auth(request(app.getHttpServer()).get('/v1/cart')).expect(200);
-    expect(cartSend).toHaveBeenCalledWith({ cmd: 'cart.get' }, { ownerUuid, shopUuid });
-    expect(identity).toHaveBeenCalledTimes(1);
-    const result = await auth(request(app.getHttpServer()).post('/v1/auth/socket-ticket')).expect(201);
-    const claims = await new JwtService().verifyAsync(result.body.ticket, {
-      secret: signingSecret,
-      audience: 'realtime',
-    });
-    expect(claims).toMatchObject({ sid: sessionUuid, oid: ownerUuid, scope: 'carts' });
-    expect(claims).not.toHaveProperty('sub');
+    await auth(request(app.getHttpServer()).get('/v1/cart')).expect(401);
+    await auth(request(app.getHttpServer()).post('/v1/auth/socket-ticket')).expect(401);
+    await auth(request(app.getHttpServer()).post('/v1/auth/session')).expect(401);
+    expect(cartSend).not.toHaveBeenCalled();
     expect(identity.mock.calls.every(([pattern]) => pattern.cmd === 'identity.session.verify')).toBe(true);
   });
 
-  it('extends the same guest session on foreground initialization', async () => {
-    identity.mockImplementation(({ cmd }) =>
-      of(
-        cmd === 'identity.session.verify'
-          ? { data: { ...active().data, userId: null } }
-          : { uuid: sessionUuid, userId: null, ownerUuid, expiresAt: expiresAt(), sessionSecret: 'renewed-guest' },
-      ),
-    );
-    const result = await auth(request(app.getHttpServer()).post('/v1/auth/session')).expect(201);
-    expect(result.body).toMatchObject({ userUuid: null, sessionUuid });
-    expect(result.headers['set-cookie'][0]).toContain('renewed-guest');
-    expect(identity).toHaveBeenLastCalledWith(
-      { cmd: 'identity.session.renew' },
-      expect.objectContaining({ sessionSecret: secret }),
-    );
-  });
-
-  it('preserves a guest on failed login and sends its cookie only to the trusted Identity transition', async () => {
+  it('preserves the existing cookie on failed customer login', async () => {
     identity.mockReturnValue(throwError(() => ({ statusCode: 401, message: 'Invalid credentials' })));
     const result = await auth(request(app.getHttpServer()).post('/v1/auth/login'))
       .send({ login: 'wrong', password: 'wrong' })
       .expect(401);
     expect(result.headers['set-cookie']).toBeUndefined();
     expect(identity).toHaveBeenCalledWith(
-      { cmd: 'identity.auth.signIn' },
+      { cmd: 'identity.customer.auth.signIn' },
       expect.objectContaining({ sessionSecret: secret }),
     );
     expect(identity).toHaveBeenCalledTimes(1);

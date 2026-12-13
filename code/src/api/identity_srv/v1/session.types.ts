@@ -1,7 +1,7 @@
 import { Request } from 'express';
 
 export interface ClientPrincipal {
-  userUuid: string | null;
+  userUuid: string;
   ownerUuid: string;
   sessionUuid: string;
   expiresAt: string;

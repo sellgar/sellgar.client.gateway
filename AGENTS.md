@@ -80,14 +80,14 @@ Store владеет деревом и собирает актуальные п�
 ## Cart и сессии покупателей
 
 - `code/src/api/identity_srv/v1`: login/session/logout и Cart socket-ticket; `code/src/api/cart_srv/v1`: собственная корзина и нормализация событий.
-- Поддерживаются аккаунты и общие гостевые сессии посетителей; гостю не создаётся User. Не принимать ownerUuid из HTTP. POST /v1/auth/session инициализирует контекст независимо от Cart; GET /session и socket-ticket пассивны.
+- Поддерживаются только покупательские аккаунты; без сессии initialize возвращает 401 и ничего не создаёт. Не принимать ownerUuid из HTTP. POST /v1/auth/session проверяет текущую сессию независимо от Cart; GET /session и socket-ticket пассивны.
 - Identity возвращает проверенные ownerUuid, userId, sessionId и expiresAt. Gateway не вычисляет ownerUuid из userId/sessionId.
 - `/v1/cart` использует SessionGuard; shopUuid берется из STOREFRONT_SHOP_UUID. Контекст запроса: HttpOnly client cookie, User-Agent и стабильный x-device-id.
 - Renewal сохраняет owner/session; outage не очищает cookie и не превращается в гостевой вход. Logout отзывает только текущую client_gw-сессию и не закрывает корзины аккаунта.
-- `/v1/auth/socket-ticket` выдает ticket только для carts: sub=userUuid (у гостя sub отсутствует), sid=sessionUuid, oid=ownerUuid, scope=carts. TTL до 60 секунд и не дольше сессии Identity.
+- `/v1/auth/socket-ticket` выдает ticket только для carts: sub=userUuid (обязательный UUID покупателя), sid=sessionUuid, oid=ownerUuid, scope=carts. TTL до 60 секунд и не дольше сессии Identity.
 - Domain Cart events приходят в отдельную durable AMQP_CLIENT_GATEWAY_CART_EVENT_QUEUE с DLQ. В Socket публикуется только realtime.delivery.requested.v1, один адресат на запрос.
 - Projection targets не попадают в payload клиента. Для fanout UUID v5(eventUuid, cartUuid) дает стабильные разные delivery IDs; schemaVersion=2 содержит полный публичный CartEntity из существующего cart.admin.getByUuid; owner/shop/uuid сверяются с target. Provider применяет Entity напрямую, без HTTP revalidation. owner, sourceVersions и checkoutUuid в публичный payload не попадают.
-- Tests: yarn build; yarn test --runInBand. Полный изолированный smoke из workspace: node agent/scripts/smoke-client-cart-socket.cjs.
+- Tests: yarn build; yarn test --runInBand. Вход покупателя проверяет актуальный HTTP/RMQ helper code/scripts/smoke-customer-auth.cjs через integration-набор Identity с CLIENT_IDENTITY_SMOKE=true. Старый workspace smoke-client-cart-socket.cjs содержит прежние гостевые сценарии и не подтверждает новый auth contract.
 
 ## Порядок учётных записей
 
@@ -162,3 +162,10 @@ BFF не рассчитывает собственный диапазон. Store
 - Order принимает `partially_returned` и `returned` как серверные статусы
   оформленного частичного/полного возврата. Они не вычисляются по сумме,
   refundedAmount или наличию товара на складе. Финансовый исход не подменяет их.
+
+## Вход покупателя
+
+- POST /v1/auth/login передаёт login/password в identity.customer.auth.signIn. Staff-only identity.auth.signIn здесь не используется. Gateway не выбирает аккаунт или алгоритм проверки пароля.
+- Контекст gateway=client_gw, fingerprint и device задаёт SessionContextService; HTTP body не переопределяет их и не задаёт ownerUuid. Сессионный секрет остаётся только в HttpOnly cookie.
+- Проверка/продление/выход используют прежние identity.session.verify/renew/revoke и общий SessionService. Ошибочный вход не сбрасывает действующую сессию; сбой Identity не выдаётся за неверный пароль.
+- Интеграционный helper scripts/smoke-customer-auth.cjs поднимает настоящий HTTP-модуль и отправляет запросы в тестовую очередь Identity. Запускается из integration-набора сервиса, с разными паролями staff/customer при одинаковом login.

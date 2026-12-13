@@ -121,7 +121,7 @@ describe('Customer checkout boundary', () => {
       of({
         data: {
           status: 'active',
-          userId: null,
+          userId: ownerUuid,
           ownerUuid,
           sessionId: sessionUuid,
           expiresAt: new Date(Date.now() + 3600000).toISOString(),
