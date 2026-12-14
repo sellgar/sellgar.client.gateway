@@ -9,6 +9,8 @@ import { SessionContextService } from './session-context.service';
 import { SessionCookieService } from './session-cookie.service';
 import { SessionGuard } from './session.guard';
 import { SessionService } from './session.service';
+import { ProfileController } from './profile/profile.controller';
+import { ProfileService } from './profile/profile.service';
 
 @Module({
   imports: [
@@ -38,7 +40,7 @@ import { SessionService } from './session.service';
       ],
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, ProfileController],
   providers: [
     IdentityGateway,
     SessionContextService,
@@ -46,6 +48,7 @@ import { SessionService } from './session.service';
     SessionGuard,
     SessionService,
     CartTicketService,
+    ProfileService,
   ],
   exports: [SessionGuard, SessionService],
 })

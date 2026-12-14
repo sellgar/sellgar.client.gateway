@@ -175,3 +175,9 @@ BFF не рассчитывает собственный диапазон. Store
 ## Customer OTP flow
 
 `POST /v1/auth/code`, `/code/verify` и `/password` адаптируют одноимённые customer-команды Identity. Gateway добавляет доверенный session context и устанавливает прежнюю HttpOnly cookie только после результата Identity. Бизнес-FSM и вызов OTP принадлежат Identity; `/login` остаётся альтернативным входом по паролю. Новый HTTP не публикует произвольные команды OTP.
+
+## Профиль текущего покупателя
+
+- `GET /v1/auth/profile` защищён SessionGuard с обычным renewal. UUID берётся только из проверенного principal; query/body не выбирают пользователя.
+- `identity.customer.profile.get { accountUuid }` читает профиль в Identity. Ответ HTTP: `{ user: { uuid }, person }`, где person — минимальный профиль либо null. Login, credentials, ownerUuid и session secret не публикуются.
+- Проверка: profile controller/service specs, общий test/build и storefront smoke через настоящий HTTP/RMQ/PostgreSQL.
