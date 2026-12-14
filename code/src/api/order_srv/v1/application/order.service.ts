@@ -55,37 +55,35 @@ export class OrderService {
     );
   }
 
-  async cancelLinked(input: CancelLinkedOrderDto) {
-    const order = await this.resolve(input);
+  async cancelLinked(principal: ClientPrincipal, input: CancelLinkedOrderDto) {
+    const order = await this.resolve(principal, input);
     return this.client.request(
       'order.cancel',
       {
         commandId: input.commandId,
         expectedVersion: input.expectedVersion,
         orderUuid: order.uuid,
-        ownerUuid: order.snapshot.ownerUuid,
-        shopUuid: order.snapshot.shop.uuid,
+        ...this.scope(principal),
       },
       OrderEntity,
     );
   }
 
-  async linked(input: OrderLinkDto) {
-    const order = plainToInstance(OrderEntity, await this.resolve(input), { excludeExtraneousValues: true });
+  async linked(principal: ClientPrincipal, input: OrderLinkDto) {
+    const order = plainToInstance(OrderEntity, await this.resolve(principal, input), { excludeExtraneousValues: true });
     await validateOrReject(order);
     return order;
   }
 
-  async payLinked(input: PayLinkedOrderDto) {
-    const order = await this.resolve(input);
+  async payLinked(principal: ClientPrincipal, input: PayLinkedOrderDto) {
+    const order = await this.resolve(principal, input);
     return this.client.request(
       'order.pay',
       {
         commandId: input.commandId,
         expectedVersion: input.expectedVersion,
         orderUuid: order.uuid,
-        ownerUuid: order.snapshot.ownerUuid,
-        shopUuid: order.snapshot.shop.uuid,
+        ...this.scope(principal),
       },
       OrderEntity,
     );
@@ -99,7 +97,7 @@ export class OrderService {
     );
   }
 
-  private async resolve(input: OrderLinkDto) {
+  private async resolve(principal: ClientPrincipal, input: OrderLinkDto) {
     const order = await this.client.request(
       'order.getByAccessToken',
       { accessToken: input.accessToken },
@@ -107,6 +105,7 @@ export class OrderService {
     );
     if (
       order.externalUuid !== input.externalUuid ||
+      order.snapshot.ownerUuid !== principal.ownerUuid ||
       order.snapshot.shop.uuid !== this.config.getOrThrow<string>('STOREFRONT_SHOP_UUID')
     )
       throw new NotFoundException('Order not found');

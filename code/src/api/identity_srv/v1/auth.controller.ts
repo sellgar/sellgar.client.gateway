@@ -4,6 +4,9 @@ import { Response } from 'express';
 import { CartTicketService } from './cart-ticket.service';
 import { SessionService } from './session.service';
 import { ClientPrincipal, SessionRequest } from './session.types';
+import { RequestCodeDto } from './dto/request-code.dto';
+import { VerifyCodeDto } from './dto/verify-code.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 
 export class LoginDto {
   @IsString() @MinLength(1) @MaxLength(256) login: string;
@@ -20,6 +23,26 @@ export class AuthController {
   async login(@Req() req: SessionRequest, @Res({ passthrough: true }) res: Response, @Body() input: LoginDto) {
     return this.publicPrincipal(await this.sessions.login(req, res, input));
   }
+
+  @Post('code')
+  requestCode(@Req() req: SessionRequest, @Body() input: RequestCodeDto) {
+    return this.sessions.requestCode(req, input);
+  }
+
+  @Post('code/verify')
+  verifyCode(@Req() req: SessionRequest, @Res({ passthrough: true }) res: Response, @Body() input: VerifyCodeDto) {
+    return this.sessions.verifyCode(req, res, input);
+  }
+
+  @Post('password')
+  async setPassword(
+    @Req() req: SessionRequest,
+    @Res({ passthrough: true }) res: Response,
+    @Body() input: SetPasswordDto,
+  ) {
+    return this.publicPrincipal(await this.sessions.setPassword(req, res, input));
+  }
+
   @Post('session')
   async initialize(@Req() req: SessionRequest, @Res({ passthrough: true }) res: Response) {
     return this.publicPrincipal(await this.sessions.initialize(req, res));

@@ -6,6 +6,9 @@ import { IdentityGateway } from './identity.gateway';
 import { SessionContextService } from './session-context.service';
 import { SessionCookieService } from './session-cookie.service';
 import { ClientPrincipal } from './session.types';
+import { RequestCodeDto } from './dto/request-code.dto';
+import { VerifyCodeDto } from './dto/verify-code.dto';
+import { SetPasswordDto } from './dto/set-password.dto';
 
 @Injectable()
 export class SessionService {
@@ -17,6 +20,59 @@ export class SessionService {
 
   async login(req: Request, res: Response, input: { login: string; password: string }): Promise<ClientPrincipal> {
     const result = await this.identity.request('identity.customer.auth.signIn', {
+      ...input,
+      ...this.context.build(req),
+      sessionSecret: this.cookies.read(req) ?? undefined,
+    });
+    const { principal, secret } = this.issued(result);
+    this.cookies.set(res, secret, principal.expiresAt);
+    return principal;
+  }
+
+  async requestCode(req: Request, input: RequestCodeDto) {
+    const result = this.object(
+      await this.identity.request('identity.customer.auth.requestCode', {
+        ...input,
+        ...this.context.build(req),
+      }),
+    );
+    if (
+      typeof result.requestId !== 'string' ||
+      !/^[A-Za-z0-9_-]{43}$/.test(result.requestId) ||
+      typeof result.expiresAt !== 'string' ||
+      !isISO8601(result.expiresAt) ||
+      typeof result.retryAt !== 'string' ||
+      !isISO8601(result.retryAt)
+    ) {
+      throw new BadGatewayException('Invalid confirmation response');
+    }
+    return { requestId: result.requestId, expiresAt: result.expiresAt, retryAt: result.retryAt };
+  }
+
+  async verifyCode(req: Request, res: Response, input: VerifyCodeDto) {
+    const result = this.object(
+      await this.identity.request('identity.customer.auth.verifyCode', {
+        ...input,
+        ...this.context.build(req),
+        sessionSecret: this.cookies.read(req) ?? undefined,
+      }),
+    );
+    if (
+      result.step === 'set_password' &&
+      result.requestId === input.requestId &&
+      typeof result.expiresAt === 'string' &&
+      isISO8601(result.expiresAt)
+    ) {
+      return { step: 'set_password' as const, requestId: input.requestId, expiresAt: result.expiresAt };
+    }
+    if (result.step !== 'authenticated') throw new BadGatewayException('Invalid confirmation result');
+    const { principal, secret } = this.issued(result.session);
+    this.cookies.set(res, secret, principal.expiresAt);
+    return { step: 'authenticated' as const };
+  }
+
+  async setPassword(req: Request, res: Response, input: SetPasswordDto): Promise<ClientPrincipal> {
+    const result = await this.identity.request('identity.customer.auth.setPassword', {
       ...input,
       ...this.context.build(req),
       sessionSecret: this.cookies.read(req) ?? undefined,

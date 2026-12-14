@@ -180,8 +180,7 @@ describe('Customer checkout boundary', () => {
     for (const invalid of [orderUuid, 'IIII-OOOO', 'short']) {
       await auth(request(app.getHttpServer()).get(`/v1/orders/${invalid}`)).expect(400);
     }
-    await request(app.getHttpServer())
-      .post('/v1/order-links/resolve')
+    await auth(request(app.getHttpServer()).post('/v1/order-links/resolve'))
       .send({ externalUuid: orderUuid, accessToken })
       .expect(400);
     expect(send).not.toHaveBeenCalled();
@@ -235,10 +234,39 @@ describe('Customer checkout boundary', () => {
     );
   });
 
-  it('opens a personal link without a session, but rejects a capability for a different order or shop', async () => {
+  it.each(['resolve', 'pay', 'cancel'])('requires a session for linked %s before contacting Order', async (action) => {
+    await request(app.getHttpServer())
+      .post(`/v1/order-links/${action}`)
+      .send({ externalUuid, accessToken, commandId: randomUUID(), expectedVersion: '1' })
+      .expect(401);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 503])('does not resolve a link when Identity returns %s', async (statusCode) => {
+    identity.mockReturnValue(throwError(() => ({ statusCode, message: 'Session unavailable' })));
+
+    await auth(request(app.getHttpServer()).post('/v1/order-links/resolve'))
+      .send({ externalUuid, accessToken })
+      .expect(statusCode);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(['resolve', 'pay', 'cancel'])(
+    'rejects another customer for linked %s even with the valid token',
+    async (action) => {
+      send.mockReturnValue(of({ ...order, snapshot: { ...snapshot, ownerUuid: randomUUID() } }));
+
+      await auth(request(app.getHttpServer()).post(`/v1/order-links/${action}`))
+        .send({ externalUuid, accessToken, commandId: randomUUID(), expectedVersion: '1', ownerUuid })
+        .expect(404);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith({ cmd: 'order.getByAccessToken' }, { accessToken });
+    },
+  );
+
+  it('opens a personal link for its owner, but rejects a capability for a different order or shop', async () => {
     send.mockReturnValue(of({ ...order, phone: '+79991234567', email: 'private@example.org' }));
-    const response = await request(app.getHttpServer())
-      .post('/v1/order-links/resolve')
+    const response = await auth(request(app.getHttpServer()).post('/v1/order-links/resolve'))
       .send({ externalUuid, accessToken })
       .expect(201);
     expect(response.body.snapshot.ownerUuid).toBeUndefined();
@@ -246,19 +274,20 @@ describe('Customer checkout boundary', () => {
     expect(response.body).not.toHaveProperty('email');
     expect(response.body).not.toHaveProperty('uuid');
     expect(response.body.externalUuid).toBe(externalUuid);
-    expect(identity).not.toHaveBeenCalled();
+    expect(identity).toHaveBeenCalled();
     expect(send).toHaveBeenCalledWith({ cmd: 'order.getByAccessToken' }, { accessToken });
-    await request(app.getHttpServer())
-      .post('/v1/order-links/resolve')
+    await auth(request(app.getHttpServer()).post('/v1/order-links/resolve'))
       .send({ externalUuid: '0000-0000', accessToken })
       .expect(404);
     send.mockReturnValue(
       of({ ...order, snapshot: { ...snapshot, shop: { uuid: randomUUID(), name: 'Другой магазин' } } }),
     );
-    await request(app.getHttpServer()).post('/v1/order-links/resolve').send({ externalUuid, accessToken }).expect(404);
+    await auth(request(app.getHttpServer()).post('/v1/order-links/resolve'))
+      .send({ externalUuid, accessToken })
+      .expect(404);
   });
 
-  it('authorizes linked payment from the verified snapshot, never from request owner identifiers', async () => {
+  it('authorizes linked payment with the verified session, never from request owner identifiers', async () => {
     const commandId = randomUUID();
     send.mockImplementation(({ cmd }) =>
       of({
@@ -268,8 +297,7 @@ describe('Customer checkout boundary', () => {
         email: 'private@example.org',
       }),
     );
-    const response = await request(app.getHttpServer())
-      .post('/v1/order-links/pay')
+    const response = await auth(request(app.getHttpServer()).post('/v1/order-links/pay'))
       .send({ externalUuid, accessToken, commandId, expectedVersion: '1', ownerUuid: randomUUID() })
       .expect(201);
     expect(response.body).not.toHaveProperty('phone');
@@ -287,8 +315,7 @@ describe('Customer checkout boundary', () => {
       await auth(request(app.getHttpServer()).post(`/v1/orders/${externalUuid}/pay`))
         .send({ commandId: randomUUID(), expectedVersion })
         .expect(400);
-      await request(app.getHttpServer())
-        .post('/v1/order-links/pay')
+      await auth(request(app.getHttpServer()).post('/v1/order-links/pay'))
         .send({ externalUuid, accessToken, commandId: randomUUID(), expectedVersion })
         .expect(400);
     }
@@ -326,11 +353,11 @@ describe('Customer checkout boundary', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('allows personal-link cancellation only after verifying the link order and shop', async () => {
+  it('allows personal-link cancellation only after verifying the session owner, link order and shop', async () => {
     const commandId = randomUUID();
     const input = { externalUuid, accessToken, commandId, expectedVersion: '1' };
-    const response = await request(app.getHttpServer()).post('/v1/order-links/cancel').send(input).expect(201);
-    expect(identity).not.toHaveBeenCalled();
+    const response = await auth(request(app.getHttpServer()).post('/v1/order-links/cancel')).send(input).expect(201);
+    expect(identity).toHaveBeenCalled();
     expect(send).toHaveBeenLastCalledWith(
       { cmd: 'order.cancel' },
       { commandId, expectedVersion: '1', orderUuid, ownerUuid, shopUuid },
@@ -338,14 +365,12 @@ describe('Customer checkout boundary', () => {
     expect(response.body).not.toHaveProperty('email');
     expect(response.body).not.toHaveProperty('uuid');
     send.mockClear();
-    await request(app.getHttpServer())
-      .post('/v1/order-links/cancel')
+    await auth(request(app.getHttpServer()).post('/v1/order-links/cancel'))
       .send({ ...input, externalUuid: '0000-0000' })
       .expect(404);
     expect(send.mock.calls.every(([pattern]) => pattern.cmd !== 'order.cancel')).toBe(true);
     send.mockClear();
-    await request(app.getHttpServer())
-      .post('/v1/order-links/cancel')
+    await auth(request(app.getHttpServer()).post('/v1/order-links/cancel'))
       .send({ ...input, accessToken: 'invalid' })
       .expect(400);
     expect(send).not.toHaveBeenCalled();

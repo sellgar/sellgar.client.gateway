@@ -120,8 +120,10 @@ BFF не рассчитывает собственный диапазон. Store
 - `commandId` приходит от клиента и сохраняется при повторе одной операции. Это ключ
   идемпотентности, а не источник полномочий. Cart продолжает использовать свой контракт.
 - Персональная ссылка всех покупателей содержит capability в query `access`. Gateway получает
-  её только в POST body `/v1/order-links/resolve` или `/v1/order-links/pay`. Проверяет внешний код
-  заказа и магазин; владелец для linked pay берётся только из проверенного ответа Order.
+  её только в POST body `/v1/order-links/resolve`, `/v1/order-links/pay` или `/v1/order-links/cancel`.
+  Все три метода требуют SessionGuard: Gateway проверяет внешний код заказа, магазин и совпадение
+  владельца с текущим покупателем. Чужой заказ возвращает 404 даже при действующем токене.
+  Scope команд берётся из проверенной сессии; токен не заменяет авторизацию.
 - Публичный снимок исключает ownerUuid, cartUuid и expectedItemVersion. Ответы Order
   проверяются и получают Cache-Control: no-store. Capability не выводить в логи.
 - `payment.test.result` остаётся внутренней интеграцией, HTTP endpoint для неё запрещён.
@@ -169,3 +171,7 @@ BFF не рассчитывает собственный диапазон. Store
 - Контекст gateway=client_gw, fingerprint и device задаёт SessionContextService; HTTP body не переопределяет их и не задаёт ownerUuid. Сессионный секрет остаётся только в HttpOnly cookie.
 - Проверка/продление/выход используют прежние identity.session.verify/renew/revoke и общий SessionService. Ошибочный вход не сбрасывает действующую сессию; сбой Identity не выдаётся за неверный пароль.
 - Интеграционный helper scripts/smoke-customer-auth.cjs поднимает настоящий HTTP-модуль и отправляет запросы в тестовую очередь Identity. Запускается из integration-набора сервиса, с разными паролями staff/customer при одинаковом login.
+
+## Customer OTP flow
+
+`POST /v1/auth/code`, `/code/verify` и `/password` адаптируют одноимённые customer-команды Identity. Gateway добавляет доверенный session context и устанавливает прежнюю HttpOnly cookie только после результата Identity. Бизнес-FSM и вызов OTP принадлежат Identity; `/login` остаётся альтернативным входом по паролю. Новый HTTP не публикует произвольные команды OTP.
