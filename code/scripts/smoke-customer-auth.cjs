@@ -62,6 +62,44 @@ module.exports = async function smokeCustomerAuth({ options, login, password, st
     cookie = setCookie.split(';')[0];
     assert.equal((await http('/v1/auth/session')).status, 200);
     assert.equal((await http('/v1/auth/session', { device: 'another-device' })).status, 401);
+    const beforeProfile = await (await http('/v1/auth/profile')).json();
+    const savedProfile = await http('/v1/auth/profile', {
+      method: 'PATCH',
+      body: {
+        name: ' Updated buyer ',
+        surname: 'Profile',
+        patronymic: null,
+        birthday: '2000-02-29',
+        sex: 'FEMALE',
+        accountUuid: '00000000-0000-4000-8000-000000000001',
+      },
+    });
+    assert.equal(savedProfile.status, 200);
+    const saved = await savedProfile.json();
+    assert.equal(saved.user.uuid, uuid);
+    assert.equal(Object.keys(saved.user).join(','), 'uuid');
+    assert.equal(saved.person.name, 'Updated buyer');
+    assert.equal(saved.person.birthday, '2000-02-29T00:00:00.000Z');
+    assert.equal(saved.person.sex, 'FEMALE');
+    assert.equal(saved.person.accountUuid, undefined);
+    assert.deepEqual(await (await http('/v1/auth/profile')).json(), saved);
+    assert.equal((await http('/v1/auth/profile', { method: 'PATCH', body: { birthday: '2025-02-29' } })).status, 400);
+    assert.deepEqual(await (await http('/v1/auth/profile')).json(), saved);
+    assert.equal(
+      (
+        await http('/v1/auth/profile', {
+          method: 'PATCH',
+          body: {
+            name: beforeProfile.person?.name ?? null,
+            surname: beforeProfile.person?.surname ?? null,
+            patronymic: beforeProfile.person?.patronymic ?? null,
+            birthday: beforeProfile.person?.birthday?.slice(0, 10) ?? null,
+            sex: beforeProfile.person?.sex ?? null,
+          },
+        })
+      ).status,
+      200,
+    );
     const failed = await http('/v1/auth/login', { method: 'POST', body: { login, password: 'wrong-password' } });
     assert.equal(failed.status, 401);
     assert.equal(failed.headers.get('set-cookie'), null);
@@ -81,6 +119,7 @@ module.exports = async function smokeCustomerAuth({ options, login, password, st
     assert.equal((await http('/v1/auth/session')).status, 200);
     assert.equal((await http('/v1/auth/logout', { method: 'POST' })).status, 201);
     assert.equal((await http('/v1/auth/session')).status, 401);
+    assert.equal((await http('/v1/auth/profile', { method: 'PATCH', body: { name: 'After logout' } })).status, 401);
     return {
       staffPassword: 401,
       signIn: 201,
@@ -91,6 +130,7 @@ module.exports = async function smokeCustomerAuth({ options, login, password, st
       renewal: 201,
       signOut: 201,
       revoked: 401,
+      profileUpdated: 200,
     };
   } finally {
     await app.close();

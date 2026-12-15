@@ -181,3 +181,4 @@ BFF не рассчитывает собственный диапазон. Store
 - `GET /v1/auth/profile` защищён SessionGuard с обычным renewal. UUID берётся только из проверенного principal; query/body не выбирают пользователя.
 - `identity.customer.profile.get { accountUuid }` читает профиль в Identity. Ответ HTTP: `{ user: { uuid }, person }`, где person — минимальный профиль либо null. Login, credentials, ownerUuid и session secret не публикуются.
 - Проверка: profile controller/service specs, общий test/build и storefront smoke через настоящий HTTP/RMQ/PostgreSQL.
+- `PATCH /v1/auth/profile` сохраняет ФИО, дату рождения и пол через `identity.customer.profile.update`. accountUuid берётся из проверенного principal, идентификаторы из body не используются. Ответ имеет ту же форму, что GET; private/no-store сохраняется. Пустое ФИО нормализуется в null, birthday принимает только календарную дату YYYY-MM-DD.

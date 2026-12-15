@@ -33,4 +33,21 @@ describe('Current customer profile', () => {
     identity.request.mockRejectedValue(failure);
     await expect(service.get(userUuid)).rejects.toBe(failure);
   });
+
+  it('updates the current account through Identity and validates the same public profile', async () => {
+    identity.request.mockResolvedValue({ ...person, name: 'Updated', accountUuid: 'private', login: 'private' });
+    expect(await service.update(userUuid, { name: 'Updated' })).toEqual({
+      user: { uuid: userUuid },
+      person: { ...person, name: 'Updated' },
+    });
+    expect(identity.request).toHaveBeenCalledWith(
+      'identity.customer.profile.update',
+      expect.objectContaining({ accountUuid: userUuid, name: 'Updated' }),
+    );
+  });
+
+  it('does not accept a missing saved profile as success', async () => {
+    identity.request.mockResolvedValue(null);
+    await expect(service.update(userUuid, { name: 'Updated' })).rejects.toBeInstanceOf(BadGatewayException);
+  });
 });
