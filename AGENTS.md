@@ -182,3 +182,9 @@ BFF не рассчитывает собственный диапазон. Store
 - `identity.customer.profile.get { accountUuid }` читает профиль в Identity. Ответ HTTP: `{ user: { uuid }, person }`, где person — минимальный профиль либо null. Login, credentials, ownerUuid и session secret не публикуются.
 - Проверка: profile controller/service specs, общий test/build и storefront smoke через настоящий HTTP/RMQ/PostgreSQL.
 - `PATCH /v1/auth/profile` сохраняет ФИО, дату рождения и пол через `identity.customer.profile.update`. accountUuid берётся из проверенного principal, идентификаторы из body не используются. Ответ имеет ту же форму, что GET; private/no-store сохраняется. Пустое ФИО нормализуется в null, birthday принимает только календарную дату YYYY-MM-DD.
+
+## Варианты получения на витрине
+
+- GET `/v1/fulfillment/receiving-methods` и `/v1/fulfillment/pickup-points` защищены SessionGuard, принимают стандартный cursor query и возвращают no-store страницы. shopUuid берётся только из STOREFRONT_SHOP_UUID.
+- Fulfillment возвращает включённые магазином системные pickup/courier; ПВЗ доступны только при включённом pickup и активных записи/связи. Gateway публикует только methodCode/name либо uuid/name/address/instructions; внутренние связи и версии исключены.
+- Нужен AMQP_FULFILLMENT_SRV_COMMAND_QUEUE. Это чтение вариантов; подтверждение и сохранение получения в Order пока не реализованы.
