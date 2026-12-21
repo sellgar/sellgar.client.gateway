@@ -6,7 +6,7 @@ environmentFile:
   data: |
     PORT=8080
     BASE_URL=https://dev.sellgar.ru/api/client
-    ORIGINS=https://dev.sellgar.ru
+    ORIGINS=https://dev.sellgar.ru;http://localhost:3100
     STOREFRONT_SHOP_UUID=9b17e18c-913c-4fea-b311-e63bda0f3790
     AMQP_PORT=5672
     AMQP_HOSTNAME=rabbitmq

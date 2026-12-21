@@ -7,6 +7,7 @@
 
 - `code/src/main.ts` - HTTP bootstrap, CORS из `ORIGINS`, global validation pipe,
   exception filter и RMQ event microservice.
+- Dev ORIGINS разрешает dev.sellgar.ru и точный localhost:3100 для локальной витрины через обычный Kubernetes port-forward. Отдельный HTTP-only bootstrap шлюза для обхода CORS не нужен; SessionGuard и secure cookies сохраняются.
 - `code/src/app.module.ts` - минимальная композиция client gateway.
 - `code/src/api/health` - базовый health endpoint для проверки запуска.
 - `code/src/common` - общая инфраструктура gateway, сейчас exception filter.
