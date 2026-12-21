@@ -188,7 +188,7 @@ describe('Customer Cart and session HTTP', () => {
             variantName: null,
             article: null,
             clarifications: [],
-            imageUuid: null,
+            image: null,
             quantity: 1,
             version: '7',
             checkoutUuid: randomUUID(),
@@ -217,6 +217,13 @@ describe('Customer Cart and session HTTP', () => {
     expect(result.body.items[0]).not.toHaveProperty('checkoutUuid');
     expect(result.body.items[0]).not.toHaveProperty('sourceVersions');
     expect(result.body.items[0]).not.toHaveProperty('available');
+    expect(result.body.items[0].image).toBeNull();
+    expect(result.body.items[0]).not.toHaveProperty('imageUuid');
+
+    const legacy = { ...result.body.items[0], available: 3, imageUuid: randomUUID() };
+    delete legacy.image;
+    cartSend.mockReturnValue(of({ ...cart, items: [legacy] }));
+    await auth(request(app.getHttpServer()).get('/v1/cart')).expect(502);
   });
   it('strips owner/shop/cart from add and binds every command to verified scope', async () => {
     await auth(request(app.getHttpServer()).post('/v1/cart/items'))

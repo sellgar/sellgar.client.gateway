@@ -77,6 +77,20 @@ describe('Cart notification normalization', () => {
     expect(publish.mock.calls[2][0]).toEqual(first[0]);
     expect(channel.ack).toHaveBeenCalledTimes(2);
   });
+  it('delivers independent File projection changes through the existing private Cart channel', async () => {
+    await controller.handle(
+      {
+        ...event,
+        aggregateType: 'cart_projection_file',
+        payload: { source: { ...source, producer: 'file_srv', aggregateType: 'file' }, targets },
+      },
+      context,
+    );
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(channel.ack).toHaveBeenCalledWith(context.getMessage());
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
+
   it('retries the complete fanout after a partial publication failure', async () => {
     publish.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('broker down'));
     await controller.handle(event, context);

@@ -25,7 +25,7 @@ export class CartChangedPayloadDto extends CartTargetDto {
 }
 export class CartSourceDto {
   @IsString() producer: string;
-  @IsIn(['shop', 'product', 'store_product', 'record_inventory']) aggregateType: string;
+  @IsIn(['file', 'shop', 'product', 'store_product', 'record_inventory']) aggregateType: string;
   @IsUUID() aggregateUuid: string;
   @IsInt() @Min(1) version: number;
   @ValidateIf((_o, v) => v !== null) @IsUUID() eventUuid: string | null;

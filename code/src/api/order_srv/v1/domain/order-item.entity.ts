@@ -3,6 +3,7 @@ import {
   IsArray,
   IsDefined,
   IsInt,
+  IsOptional,
   ValidateIf,
   IsString,
   IsUUID,
@@ -45,6 +46,11 @@ export class OrderItemEntity {
   @ValidateIf((_object, value) => value !== null)
   @IsUUID()
   imageUuid: string | null;
+  @Expose()
+  @IsOptional()
+  @IsString()
+  @Matches(/^\/images\/[0-9a-f-]{36}$/i)
+  imagePath?: string | null;
   @Expose()
   @IsInt()
   @Min(1)
