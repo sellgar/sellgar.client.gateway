@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 
+import { CategoriesController } from './categories.controller';
+import { CategoriesService } from './categories.service';
 import { ProductGateway } from './gateway/product.gateway';
+import { StoreCategoryGateway } from './gateway/store-category.gateway';
 import { StoreProductGateway } from './gateway/store-product.gateway';
 import { OffersController } from './offers.controller';
 import { ProductsController } from './products.controller';
@@ -63,7 +66,7 @@ import { ProductsService } from './products.service';
       ],
     }),
   ],
-  controllers: [OffersController, ProductsController],
-  providers: [ProductGateway, StoreProductGateway, ProductsService],
+  controllers: [OffersController, ProductsController, CategoriesController],
+  providers: [ProductGateway, StoreProductGateway, StoreCategoryGateway, ProductsService, CategoriesService],
 })
 export class ProductsModule {}

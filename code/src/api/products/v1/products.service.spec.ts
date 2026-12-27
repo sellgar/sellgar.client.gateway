@@ -180,15 +180,15 @@ describe(ProductsService.name, () => {
       {
         categoryUuid: 'leaf-one',
         items: [
-          { uuid: 'root-one', name: 'Дом' },
-          { uuid: 'leaf-one', name: 'Кружки' },
+          { uuid: 'root-one', code: 'root-one', name: 'Дом' },
+          { uuid: 'leaf-one', code: 'leaf-one', name: 'Кружки' },
         ],
       },
       {
         categoryUuid: 'leaf-two',
         items: [
-          { uuid: 'root-two', name: 'Туризм' },
-          { uuid: 'leaf-two', name: 'Кружки' },
+          { uuid: 'root-two', code: 'root-two', name: 'Туризм' },
+          { uuid: 'leaf-two', code: 'leaf-two', name: 'Кружки' },
         ],
       },
     ];
