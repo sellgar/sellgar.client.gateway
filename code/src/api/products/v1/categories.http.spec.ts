@@ -35,7 +35,8 @@ describe('Public category tree HTTP contract', () => {
   afterAll(async () => app.close());
 
   it('uses configured shop scope and publishes only display fields at every depth', async () => {
-    const child = { uuid: childUuid, code: 'smartfony', name: 'Смартфоны', children: [] };
+    const image = { imageUuid: childUuid, fileName: 'category.png', sortOrder: 0 };
+    const child = { uuid: childUuid, code: 'smartfony', name: 'Смартфоны', images: [image], children: [] };
     send.mockReturnValue(
       of({
         shopUuid,
@@ -47,7 +48,9 @@ describe('Public category tree HTTP contract', () => {
             version: 3,
             description: 'Internal category description',
             shopUuid,
-            children: [{ ...child, shopUuid, parentUuid: rootUuid, version: 1 }],
+            children: [
+              { ...child, images: [{ ...image, sourceVersion: 9 }], shopUuid, parentUuid: rootUuid, version: 1 },
+            ],
           },
         ],
       }),
@@ -58,8 +61,30 @@ describe('Public category tree HTTP contract', () => {
     expect(send).toHaveBeenCalledWith({ cmd: 'store.category.getTree' }, { shopUuid });
     expect(result.headers['cache-control']).toBe('no-store');
     expect(result.body).toEqual({
-      nodes: [{ uuid: rootUuid, name: 'Электроника', code: 'elektronika', children: [child] }],
+      nodes: [{ uuid: rootUuid, name: 'Электроника', code: 'elektronika', images: [], children: [child] }],
     });
+  });
+
+  it.each([
+    null,
+    [{ imageUuid: 'invalid', fileName: 'category.png', sortOrder: 0 }],
+    [{ imageUuid: childUuid, fileName: '', sortOrder: 0 }],
+    [{ imageUuid: childUuid, fileName: 'category.png', sortOrder: -1 }],
+  ])('rejects invalid image metadata: %j', async (images) => {
+    send.mockReturnValue(
+      of({
+        shopUuid,
+        nodes: [
+          {
+            uuid: rootUuid,
+            name: 'Root',
+            code: 'root',
+            children: [{ uuid: childUuid, name: 'Child', code: 'child', children: [], images }],
+          },
+        ],
+      }),
+    );
+    await request(app.getHttpServer()).get('/v1/categories').expect(502);
   });
 
   it('preserves a valid empty tree', async () => {

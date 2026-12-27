@@ -202,3 +202,7 @@ BFF не рассчитывает собственный диапазон. Store
 - GET `/v1/fulfillment/receiving-methods` и `/v1/fulfillment/pickup-points` защищены SessionGuard, принимают стандартный cursor query и возвращают no-store страницы. shopUuid берётся только из STOREFRONT_SHOP_UUID.
 - Fulfillment возвращает включённые магазином системные pickup/courier; ПВЗ доступны только при включённом pickup и активных записи/связи. Gateway публикует только methodCode/name либо uuid/name/address/instructions; внутренние связи и версии исключены.
 - Нужен AMQP_FULFILLMENT_SRV_COMMAND_QUEUE. Это чтение вариантов; подтверждение и сохранение получения в Order пока не реализованы.
+
+- Узлы /v1/categories также передают images[{imageUuid,fileName,sortOrder}] в порядке
+  Store. Метаданные вложенных изображений валидируются, внутренние ссылки/версии
+  проекций не публикуются. Отсутствующее поле во время rollout нормализуется в [].
