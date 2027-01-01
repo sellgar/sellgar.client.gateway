@@ -7,6 +7,13 @@ import { FilesService } from './files.service';
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
+  @Get('content/*path')
+  async getByPath(@Param('path') path: string | string[], @Res() res: Response) {
+    const stream = await this.filesService.getByPath(Array.isArray(path) ? path.join('/') : path);
+    res.header('Content-Type', String(stream.headers['content-type'] ?? 'application/octet-stream'));
+    stream.data.pipe(res);
+  }
+
   @Get(':uuid')
   async getImageByUuid(@Param('uuid') uuid: string, @Query() query: Record<string, unknown>, @Res() res: Response) {
     const stream = await this.filesService.getImageByUuid(uuid, query);

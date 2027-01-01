@@ -36,15 +36,17 @@ Store API возвращает offers[].records[]: uuid, article, clarifications
 Каталог — product_srv; нельзя обращаться к прежнему product API или
 возвращать старый offer_inventory контракт.
 
-AMQP_PRODUCT_SRV_COMMAND_QUEUE должен адресовать текущий product_srv.
 Storefront /v1/products и /v1/offers/:uuid передают records[] для выбора
 конкретной учетной записи клиентом. Cart находится в ветке cart_srv/v1, Order — в order_srv/v1.
 
 ## Фильтры витрины
 
 ProductsService берет обязательный shopUuid из STOREFRONT_SHOP_UUID и формирует
-плоский query с productShowing/variantShowing=true и availableMin=1. StoreProductGateway валидирует
-его и передает в Store для списка и карточки. Входящий search передается в тот же
+плоский query с пользовательскими фильтрами списка. StoreProductGateway валидирует
+его и передаёт в Store. Флаги показа, статусов и остатков в этот DTO не входят. Карточка /v1/offers/:uuid и RMQ
+store.offer.getByUuid принимают только UUID, без query. Store сам применяет
+постоянные условия активности, видимости и наличия в SQL для списка и карточки. Gateway сохраняет проверку
+принадлежности предложения настроенному магазину по offer.shopUuid. Входящий search передается в списочный
 query и использует FTS Store, включая артикулы. Публичный HTTP не разрешает
 переопределить обязательные условия показа. Gateway не добавляет фильтры активности
 и не отбрасывает элементы ответа по статусам Product/Variant: за исключение архивных
@@ -60,14 +62,17 @@ Store выбирает всю ветку; shopUuid и условия витри�
 прежнюю выдачу, неизвестная/пустая/чужая категория — пустой список.
 
 `brandCode` — строка или массив кодов через повторение HTTP-параметра. Query
-передаётся в Store вместе с categoryUuid, search и политикой витрины. SQL-фильтром
+передаётся в Store вместе с categoryUuid, search и магазином витрины. SQL-фильтром
 владеет Store через проекцию Product.brandCode; BFF не запрашивает предварительно
 список UUID товаров и не фильтрует готовую выдачу по бренду.
 
-Для списка и карточки Client gateway запрашивает Product с
-`withEmptyProperties=false`. Product выбирает назначенные характеристики с
-существующими значениями в БД. BFF и frontend не фильтруют поля повторно;
-обычные admin-запросы и интеграционные снимки остаются полными.
+Список `/v1/products` и карточка `/v1/offers/:uuid` читают только Store.
+Product/Brand не запрашиваются при пользовательском чтении; ProductGateway и
+PRODUCT_COMMAND_SERVICE в ProductsModule отсутствуют. Store возвращает достаточно
+данных отображения в productSnapshot/variantSnapshot. BFF только адаптирует их в
+прежний публичный контракт и не сортирует/обрезает изображения повторно.
+Список получает до 8 изображений по правилу SQL-запроса Store, карточка — все.
+Отсутствующий снимок — ошибка контракта; fallback в Product запрещён.
 
 ## Публичное дерево категорий
 
@@ -203,6 +208,14 @@ BFF не рассчитывает собственный диапазон. Store
 - Fulfillment возвращает включённые магазином системные pickup/courier; ПВЗ доступны только при включённом pickup и активных записи/связи. Gateway публикует только methodCode/name либо uuid/name/address/instructions; внутренние связи и версии исключены.
 - Нужен AMQP_FULFILLMENT_SRV_COMMAND_QUEUE. Это чтение вариантов; подтверждение и сохранение получения в Order пока не реализованы.
 
-- Узлы /v1/categories также передают images[{imageUuid,fileName,sortOrder}] в порядке
+- Узлы /v1/categories также передают images[{imageUuid,source,path,fileName,sortOrder}] в порядке
   Store. Метаданные вложенных изображений валидируются, внутренние ссылки/версии
   проекций не публикуются. Отсутствующее поле во время rollout нормализуется в [].
+
+## Единый File
+
+API_FILE_SRV указывает на File: загрузка, обработка image/raw, metadata и S3 принадлежат ему.
+API_MEDIA_SRV и AMQP_MEDIA_SRV_COMMAND_QUEUE не нужны. /images/:uuid обслуживает File;
+CDN остаётся публичным путём изображений. Admin ImageUploadService переиспользует FileGateway:
+один POST /internal/files вместо Media upload + file.create; rollback — только file.delete.
+File-события/проекции удалены. Сохраняются доменные source/path/fileName, новый imageUuid не равен File uuid. URL строится через CDN /files/<path> или берётся напрямую для external.

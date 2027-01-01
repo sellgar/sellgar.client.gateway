@@ -7,7 +7,7 @@ describe(StoreProductGateway.name, () => {
   const send = jest.fn().mockReturnValue(of({ items: [], meta: { limit: 50, nextToken: null } }));
   const gateway = new StoreProductGateway({ send } as unknown as ClientProxy);
   beforeEach(() => send.mockClear());
-  it('passes a validated flat query to RMQ for lists and details', async () => {
+  it('passes a validated query for lists and only a UUID for details', async () => {
     const query = {
       categoryUuid: ['be250838-85f9-41fa-b9f3-99aba3590640'],
       search: 'BLUE-S',
@@ -17,16 +17,19 @@ describe(StoreProductGateway.name, () => {
       availableMax: 0,
     };
     await gateway.findOffersAll(query);
-    expect(send).toHaveBeenCalledWith({ cmd: 'store.offer.getAll' }, { query: expect.objectContaining(query) });
-    await gateway.findOfferByUuid('offer', query);
     expect(send).toHaveBeenCalledWith(
-      { cmd: 'store.offer.getByUuid' },
-      { uuid: 'offer', query: expect.objectContaining(query) },
+      { cmd: 'store.offer.getAll' },
+      { query: expect.objectContaining({ categoryUuid: query.categoryUuid, search: query.search }) },
     );
+    await gateway.findOfferByUuid('offer');
+    expect(send).toHaveBeenCalledWith({ cmd: 'store.offer.getByUuid' }, { uuid: 'offer' });
   });
-  it('rejects invalid bounds before sending a request', async () => {
-    await expect(gateway.findOffersAll({ availableMin: 5, availableMax: 0 })).rejects.toBeDefined();
-    expect(send).not.toHaveBeenCalled();
+  it('does not forward administrative visibility or inventory controls', async () => {
+    const input = { search: 'BLUE', productShowing: false, availableMin: 0 };
+    await gateway.findOffersAll(input);
+    const query = send.mock.calls[0][1].query;
+    expect(query).not.toHaveProperty('productShowing');
+    expect(query).not.toHaveProperty('availableMin');
   });
   it('rejects malformed category UUIDs before sending a request', async () => {
     await expect(

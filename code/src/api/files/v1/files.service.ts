@@ -10,8 +10,15 @@ export class FilesService {
     private readonly httpService: HttpService,
   ) {}
 
+  getByPath(path: string): Promise<AxiosResponse> {
+    return this.httpService.axiosRef.get(
+      this.config.getOrThrow<string>('API_FILE_SRV') + '/files/' + path.split('/').map(encodeURIComponent).join('/'),
+      { responseType: 'stream' },
+    );
+  }
+
   getImageByUuid(uuid: string, query: Record<string, unknown>): Promise<AxiosResponse> {
-    return this.httpService.axiosRef.get(this.config.getOrThrow<string>('API_MEDIA_SRV') + '/images/' + uuid, {
+    return this.httpService.axiosRef.get(this.config.getOrThrow<string>('API_FILE_SRV') + '/images/' + uuid, {
       responseType: 'stream',
       params: query,
     });

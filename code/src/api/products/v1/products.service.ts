@@ -1,97 +1,87 @@
-import { BadGatewayException, Injectable } from '@nestjs/common';
+import { BadGatewayException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-import { ProductGateway } from './gateway/product.gateway';
 import { StoreProductGateway } from './gateway/store-product.gateway';
 import { StoreQueryInput } from './gateway/input/store-query.input';
 import { ProductsQueryInput } from './service/input/products-query.input';
-import {
-  ProductEntity,
-  StoreOfferEntity,
-  BrandEntity,
-  PublicOfferCard,
-  PublicOfferDetail,
-  PublicProductResult,
-} from './product.types';
+import { StoreOfferEntity, PublicOfferCard, PublicOfferDetail, PublicProductResult } from './product.types';
 
 @Injectable()
 export class ProductsService {
   constructor(
     private readonly storeProductGateway: StoreProductGateway,
-    private readonly productGateway: ProductGateway,
     private readonly config: ConfigService,
   ) {}
+
   async findAll(query: ProductsQueryInput): Promise<PublicProductResult> {
     const offers = await this.storeProductGateway.findOffersAll(this.createStoreQuery(query));
-    const ids = [...new Set(offers.items.map((offer) => offer.productUuid))];
-    const products = await Promise.all(
-      ids.map((uuid) => this.productGateway.getByUuid(uuid, { withEmptyProperties: false })),
-    );
-    const byUuid = new Map(products.map((product) => [product.uuid, product]));
-    const brands = await this.loadBrands(products);
-    const items = offers.items.map((offer) => {
-      const product = byUuid.get(offer.productUuid);
-      if (!product) throw new BadGatewayException('Store offer references a missing catalog product');
-      return this.compose(offer, product, brands.get(product.brandCode) ?? null);
-    });
+    const items = offers.items.map((offer) => this.compose(offer));
     return { items, meta: offers.meta };
   }
-  async findOfferByUuid(uuid: string, query: ProductsQueryInput = {}): Promise<PublicOfferDetail> {
-    const detail = await this.storeProductGateway.findOfferByUuid(uuid, this.createStoreQuery(query));
-    const product = await this.productGateway.getByUuid(detail.offer.productUuid, { withEmptyProperties: false });
-    const brands = await this.loadBrands([product]);
-    const brand = brands.get(product.brandCode) ?? null;
-    const offer = this.compose(detail.offer, product, brand);
-    const siblingOffers = detail.siblingOffers
-      .filter((item) => item.uuid !== offer.uuid)
-      .map((item) => this.compose(item, product, brand));
+
+  async findOfferByUuid(uuid: string): Promise<PublicOfferDetail> {
+    const detail = await this.storeProductGateway.findOfferByUuid(uuid);
+    if (detail.offer.shopUuid !== this.config.getOrThrow<string>('STOREFRONT_SHOP_UUID'))
+      throw new NotFoundException('Store offer not found');
+    const offer = this.compose(detail.offer);
+    const siblingOffers = detail.siblingOffers.map((item) => this.compose(item));
     return { offer, siblingOffers, categories: detail.categories };
   }
-  private createStoreQuery(query: ProductsQueryInput): StoreQueryInput {
+
+  private createStoreQuery({
+    search,
+    categoryUuid,
+    brandCode,
+    limit,
+    nextToken,
+    offset,
+  }: ProductsQueryInput): StoreQueryInput {
     return {
-      ...query,
+      search,
+      categoryUuid,
+      brandCode,
+      limit,
+      nextToken,
+      offset,
       shopUuid: this.config.getOrThrow<string>('STOREFRONT_SHOP_UUID'),
-      productShowing: true,
-      variantShowing: true,
-      availableMin: 1,
     };
   }
-  private async loadBrands(products: ProductEntity[]): Promise<Map<string, BrandEntity>> {
-    const codes = [...new Set(products.map((product) => product.brandCode).filter(Boolean))];
-    const brands = await Promise.all(codes.map((code) => this.productGateway.getBrand(code)));
-    return new Map(brands.map((brand) => [brand.code, brand]));
-  }
-  private compose(offer: StoreOfferEntity, product: ProductEntity, brand: BrandEntity | null): PublicOfferCard {
-    const variant = product.variants.find((item) => item.uuid === offer.variantUuid);
-    if (!variant) throw new BadGatewayException('Store offer references a missing catalog variant');
+
+  private compose(offer: StoreOfferEntity): PublicOfferCard {
+    const product = offer.productSnapshot;
+    const variant = offer.variantSnapshot;
+    if (!product || product.productUuid !== offer.productUuid)
+      throw new BadGatewayException('Store offer is missing its product display data');
+    if (!variant || variant.variantUuid !== offer.variantUuid || variant.productUuid !== offer.productUuid)
+      throw new BadGatewayException('Store offer is missing its variant display data');
     return {
       uuid: offer.uuid,
       offerUuid: offer.uuid,
       storeProductUuid: offer.storeProductUuid,
-      productUuid: product.uuid,
-      variantUuid: variant.uuid,
+      productUuid: product.productUuid,
+      variantUuid: variant.variantUuid,
       name: variant.name || product.name,
       description: variant.description || product.description,
       product: {
-        uuid: product.uuid,
+        uuid: product.productUuid,
         name: product.name,
         description: product.description,
         properties: product.properties,
       },
-      brand,
+      brand: product.brand,
       variant: {
-        uuid: variant.uuid,
+        uuid: variant.variantUuid,
         name: variant.name,
         description: variant.description,
         properties: variant.properties,
-        images: variant.images
-          .map((image) => ({
-            imageUuid: image.imageUuid,
-            fileName: image.fileName,
-            order: image.sortOrder,
-            imageUrl: `/v1/files/${image.imageUuid}`,
-          }))
-          .sort((left, right) => left.order - right.order),
+        images: variant.images.map((image) => ({
+          imageUuid: image.imageUuid,
+          fileName: image.fileName,
+          source: image.source,
+          path: image.path,
+          order: image.sortOrder,
+          imageUrl: image.source === 'external' ? image.path : undefined,
+        })),
       },
       records: offer.records,
       priceRange: offer.priceRange ?? null,

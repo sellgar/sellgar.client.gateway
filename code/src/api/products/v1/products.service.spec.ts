@@ -3,7 +3,6 @@ import { BadGatewayException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { ProductsService } from './products.service';
-import { ProductGateway } from './gateway/product.gateway';
 import { StoreProductGateway } from './gateway/store-product.gateway';
 import { ProductEntity, StoreOfferEntity } from './product.types';
 
@@ -52,6 +51,21 @@ describe(ProductsService.name, () => {
     variantUuid: 'variant',
     status: 'active',
     showing: true,
+    productSnapshot: {
+      productUuid: product.uuid,
+      name: product.name,
+      description: product.description,
+      properties: [],
+      brand: { code: 'brand', name: 'Бренд', description: null, images: [] },
+    },
+    variantSnapshot: {
+      variantUuid: 'variant',
+      productUuid: product.uuid,
+      name: 'Синяя',
+      description: null,
+      properties: [],
+      images: [],
+    },
     records: [record],
     priceRange: { min: '125.50', max: '125.50', currencyCode: 'RUB' },
     createdAt: '2026-10-12T00:00:00Z',
@@ -64,34 +78,26 @@ describe(ProductsService.name, () => {
         .mockResolvedValue({ items: [offer], meta: { limit: 50, nextToken: null } }),
       findOfferByUuid: jest
         .fn<StoreProductGateway['findOfferByUuid']>()
-        .mockResolvedValue({ offer, siblingOffers: [offer], categories: [] }),
-    };
-    const catalog = {
-      getByUuid: jest.fn<ProductGateway['getByUuid']>().mockResolvedValue(product),
-      getBrand: jest
-        .fn<ProductGateway['getBrand']>()
-        .mockResolvedValue({ code: 'brand', name: 'Бренд', description: null }),
+        .mockResolvedValue({ offer, siblingOffers: [], categories: [] }),
     };
     return {
       store,
-      catalog,
       service: new ProductsService(
         store as unknown as StoreProductGateway,
-        catalog as unknown as ProductGateway,
         new ConfigService({ STOREFRONT_SHOP_UUID: shopUuid }),
       ),
     };
   };
+
   it('returns selectable accounting records with their own article and stock', async () => {
-    const { service, catalog } = setup();
+    const { service, store } = setup();
     const result = await service.findAll({});
     expect(result.items[0].records).toEqual([record]);
     expect(result.items[0].priceRange).toEqual(offer.priceRange);
     expect(result.items[0]).not.toHaveProperty('currentPrice');
     expect(result.items[0]).not.toHaveProperty('article');
     expect(result.items[0]).not.toHaveProperty('inventory');
-    expect(catalog.getByUuid).toHaveBeenCalledTimes(1);
-    expect(catalog.getByUuid).toHaveBeenCalledWith('product', { withEmptyProperties: false });
+    expect(store.findOffersAll).toHaveBeenCalledTimes(1);
   });
   it('uses the same accounting records in offer details', async () => {
     const { service } = setup();
@@ -100,8 +106,8 @@ describe(ProductsService.name, () => {
     expect(result.siblingOffers).toEqual([]);
     expect(result.categories).toEqual([]);
   });
-  it('excludes only the current offer and preserves the order supplied by Store', async () => {
-    const { service, store, catalog } = setup();
+  it('preserves the sibling selection and order supplied by Store', async () => {
+    const { service, store } = setup();
     const otherVariants = ['green', 'black', 'archived'].map<ProductEntity['variants'][number]>((uuid) => ({
       ...product.variants[0],
       uuid,
@@ -111,11 +117,11 @@ describe(ProductsService.name, () => {
       ...offer,
       uuid: `${variant.uuid}-offer`,
       variantUuid: variant.uuid,
+      variantSnapshot: { ...offer.variantSnapshot!, variantUuid: variant.uuid },
     }));
-    catalog.getByUuid.mockResolvedValue({ ...product, variants: [...product.variants, ...otherVariants] });
     store.findOfferByUuid.mockResolvedValue({
       offer,
-      siblingOffers: [otherOffers[0], otherOffers[1], offer, otherOffers[2]],
+      siblingOffers: [otherOffers[0], otherOffers[1], otherOffers[2]],
       categories: [],
     });
 
@@ -123,18 +129,24 @@ describe(ProductsService.name, () => {
 
     expect(result.siblingOffers.map((item) => item.uuid)).toEqual(['green-offer', 'black-offer', 'archived-offer']);
   });
-  it('requests filled properties for catalog and offer reads', async () => {
-    const { service, catalog } = setup();
-
-    await service.findAll({});
-    await service.findOfferByUuid('offer');
-
-    expect(catalog.getByUuid).toHaveBeenCalledTimes(2);
-    expect(catalog.getByUuid).toHaveBeenNthCalledWith(1, product.uuid, { withEmptyProperties: false });
-    expect(catalog.getByUuid).toHaveBeenNthCalledWith(2, product.uuid, { withEmptyProperties: false });
+  it('returns all detail images supplied by Store without truncating them in the BFF', async () => {
+    const { service, store } = setup();
+    const images = Array.from({ length: 100 }, (_, sortOrder) => ({
+      imageUuid: `image-${sortOrder}`,
+      source: 's3' as const,
+      path: `images/${sortOrder}.webp`,
+      fileName: `${sortOrder}.webp`,
+      sortOrder,
+    }));
+    store.findOfferByUuid.mockResolvedValue({
+      offer: { ...offer, variantSnapshot: { ...offer.variantSnapshot!, images } },
+      siblingOffers: [],
+      categories: [],
+    });
+    expect((await service.findOfferByUuid('offer')).offer.variant.images).toHaveLength(100);
   });
   it('preserves unit names and symbols in product and variant properties', async () => {
-    const { service, catalog } = setup();
+    const { service, store } = setup();
     const properties: ProductEntity['properties'] = [
       {
         propertyCode: 'width',
@@ -162,10 +174,18 @@ describe(ProductsService.name, () => {
         ],
       },
     ];
-    catalog.getByUuid.mockResolvedValue({
-      ...product,
-      properties,
-      variants: [{ ...product.variants[0], properties }],
+    store.findOfferByUuid.mockResolvedValue({
+      offer: {
+        ...offer,
+        productSnapshot: { ...offer.productSnapshot!, properties },
+        variantSnapshot: { ...offer.variantSnapshot!, properties },
+      },
+      siblingOffers: [],
+      categories: [],
+    });
+    store.findOffersAll.mockResolvedValue({
+      items: [{ ...offer, productSnapshot: { ...offer.productSnapshot!, properties } }],
+      meta: { limit: 50, nextToken: null },
     });
 
     const result = await service.findOfferByUuid('offer');
@@ -192,47 +212,46 @@ describe(ProductsService.name, () => {
         ],
       },
     ];
-    store.findOfferByUuid.mockResolvedValue({ offer, siblingOffers: [offer], categories });
+    store.findOfferByUuid.mockResolvedValue({ offer, siblingOffers: [], categories });
     expect((await service.findOfferByUuid('offer')).categories).toEqual(categories);
   });
-  it('adds storefront policy to the same flat query for lists and offer details', async () => {
+  it('adds only storefront shop scope to the list query while requesting details by UUID', async () => {
     const { service, store } = setup();
     const policy = {
       categoryUuid: 'be250838-85f9-41fa-b9f3-99aba3590640',
       search: 'BLUE-S',
       shopUuid,
-      productShowing: true,
-      variantShowing: true,
-      availableMin: 1,
     } as const;
     await service.findAll({ search: 'BLUE-S', categoryUuid: policy.categoryUuid });
     expect(store.findOffersAll).toHaveBeenCalledWith(policy);
-    await service.findOfferByUuid('offer', { search: 'BLUE-S', categoryUuid: policy.categoryUuid });
-    expect(store.findOfferByUuid).toHaveBeenCalledWith('offer', policy);
+    await service.findOfferByUuid('offer');
+    expect(store.findOfferByUuid).toHaveBeenCalledWith('offer');
   });
   it('does not allow incoming query fields to override the configured shop or storefront policy', async () => {
     const { service, store } = setup();
     const query = { shopUuid: 'another-shop', productShowing: false, availableMin: 0, search: 'BLUE' };
     await service.findAll(query);
-    await service.findOfferByUuid('offer', query);
+    await service.findOfferByUuid('offer');
     const expected = {
       search: 'BLUE',
       shopUuid,
-      productShowing: true,
-      variantShowing: true,
-      availableMin: 1,
     } as const;
     expect(store.findOffersAll).toHaveBeenCalledWith(expected);
-    expect(store.findOfferByUuid).toHaveBeenCalledWith('offer', expected);
+    expect(store.findOfferByUuid).toHaveBeenCalledWith('offer');
   });
-  it.each(['product', 'variant'])('preserves the Store page without filtering by catalog %s status', async (owner) => {
-    const { service, store, catalog } = setup();
-    store.findOffersAll.mockResolvedValue({ items: [offer], meta: { limit: 1, nextToken: 'next.cursor' } });
-    catalog.getByUuid.mockResolvedValue({
-      ...product,
-      status: owner === 'product' ? 'archived' : 'active',
-      variants: [{ ...product.variants[0], status: owner === 'variant' ? 'archived' : 'active' }],
+  it('keeps offer detail scoped to the configured storefront shop', async () => {
+    const { service, store } = setup();
+    store.findOfferByUuid.mockResolvedValue({
+      offer: { ...offer, shopUuid: 'another-shop' },
+      siblingOffers: [],
+      categories: [],
     });
+    await expect(service.findOfferByUuid('offer')).rejects.toMatchObject({ status: 404 });
+    expect(store.findOfferByUuid).toHaveBeenCalledWith('offer');
+  });
+  it('preserves the exact Store page and cursor without filtering it again', async () => {
+    const { service, store } = setup();
+    store.findOffersAll.mockResolvedValue({ items: [offer], meta: { limit: 1, nextToken: 'next.cursor' } });
     const page = await service.findAll({ limit: 1, nextToken: 'previous.cursor' });
     expect(page.items.map((item) => item.uuid)).toEqual([offer.uuid]);
     expect(page.meta).toEqual({ limit: 1, nextToken: 'next.cursor' });
@@ -242,16 +261,27 @@ describe(ProductsService.name, () => {
     );
   });
   it('reports a broken product reference instead of silently shortening the Store page', async () => {
-    const { service, catalog } = setup();
-    catalog.getByUuid.mockResolvedValue({ ...product, uuid: 'another-product' });
+    const { service, store } = setup();
+    store.findOffersAll.mockResolvedValue({
+      items: [{ ...offer, productSnapshot: undefined }],
+      meta: { limit: 50, nextToken: null },
+    });
 
     await expect(service.findAll({})).rejects.toThrow(BadGatewayException);
   });
   it('reports a broken variant reference instead of silently dropping an offer', async () => {
-    const { service, catalog } = setup();
-    catalog.getByUuid.mockResolvedValue({ ...product, variants: [] });
+    const { service, store } = setup();
+    store.findOffersAll.mockResolvedValue({
+      items: [{ ...offer, variantSnapshot: undefined }],
+      meta: { limit: 50, nextToken: null },
+    });
 
     await expect(service.findAll({})).rejects.toThrow(BadGatewayException);
+    store.findOfferByUuid.mockResolvedValue({
+      offer: { ...offer, variantSnapshot: undefined },
+      siblingOffers: [],
+      categories: [],
+    });
     await expect(service.findOfferByUuid(offer.uuid)).rejects.toThrow(BadGatewayException);
   });
 });

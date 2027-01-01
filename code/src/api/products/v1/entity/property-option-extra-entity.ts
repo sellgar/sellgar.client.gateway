@@ -4,5 +4,6 @@ export interface PropertyOptionExtraEntity {
   textDisplay: 'TEXT' | 'ICON' | null;
   valueText: string | null;
   valueColor: string | null;
-  imageUuid: string | null;
+  imageSource: 's3' | 'external' | null;
+  imagePath: string | null;
 }

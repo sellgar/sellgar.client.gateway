@@ -1,6 +1,8 @@
 import { Expose, Type } from 'class-transformer';
 import {
   IsArray,
+  IsIn,
+  MaxLength,
   IsDefined,
   IsInt,
   IsOptional,
@@ -49,8 +51,10 @@ export class OrderItemEntity {
   @Expose()
   @IsOptional()
   @IsString()
-  @Matches(/^\/images\/[0-9a-f-]{36}$/i)
+  @MaxLength(2048)
   imagePath?: string | null;
+
+  @Expose() @IsOptional() @IsIn(['s3', 'external']) imageSource?: 's3' | 'external' | null;
   @Expose()
   @IsInt()
   @Min(1)

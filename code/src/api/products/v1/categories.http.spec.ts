@@ -35,7 +35,13 @@ describe('Public category tree HTTP contract', () => {
   afterAll(async () => app.close());
 
   it('uses configured shop scope and publishes only display fields at every depth', async () => {
-    const image = { imageUuid: childUuid, fileName: 'category.png', sortOrder: 0 };
+    const image = {
+      imageUuid: childUuid,
+      source: 's3',
+      path: 'images/category.png',
+      fileName: 'category.png',
+      sortOrder: 0,
+    };
     const child = { uuid: childUuid, code: 'smartfony', name: 'Смартфоны', images: [image], children: [] };
     send.mockReturnValue(
       of({

@@ -1,7 +1,10 @@
 import { Expose } from 'class-transformer';
-import { IsString, IsUUID, ValidateIf } from 'class-validator';
+import { IsIn, IsString, IsUUID, ValidateIf } from 'class-validator';
 
 export class CartImageEntity {
+  @Expose() @IsIn(['s3', 'external']) source: 's3' | 'external';
+  @Expose() @IsString() path: string;
+
   @Expose()
   @IsUUID()
   uuid: string;
